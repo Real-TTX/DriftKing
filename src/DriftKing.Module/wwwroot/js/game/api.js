@@ -1,5 +1,5 @@
 // Where and as whom the player app plays, and the game API – through the MatGame SDK (../matgame, a copy: never edit it here).
-//   browser : the master that serves the page (games.matthix.de/driftking/), signed in with its cookie (account or guest)
+//   browser : the master that serves the page (games.rltx.de/driftking/), signed in with its cookie (account or guest)
 //   app     : a master chosen in the "Server" panel (device token), or offline: the game runs in the app (DriftKing.Local) as the local guest
 // The calls are the same in every mode: api.get('/garage') is GET <base>api/garage on the master, or the local game in the app.
 import { connect, host, servers, OnlineTransport, LocalTransport, status, isUpdateError, normalizeServer } from '../matgame/index.js';
