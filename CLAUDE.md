@@ -27,7 +27,7 @@ Stack: .NET 10, Razor class library, SignalR, EF Core + PostgreSQL 17 (MatGame's
 - `dotnet build DriftKing.slnx` (0 warnings expected), `dotnet test DriftKing.slnx` (rules, room, offline game; no database).
 - `./scripts/redeploy.ps1 [-Clean]` builds and starts the own stack: http://localhost:2771/driftking/ (pgAdmin 2778, Postgres 2780). `-MatGame` = MatGame's stack (2770).
 - Previews without a server: `node scripts/serve.mjs` → `/driftking/dev/drive.html?map=pass&body=coupe&mode=score&bots=3&autopilot=1`, `dev/garage.html`, `dev/maps.html`.
-- Browser checks: Playwright with the installed Edge (`cd tools && npm install` once), `node tools/shot.mjs <url> <png>`; screenshots go to `tmp/` (git-ignored) – look at them.
+- Browser checks: Playwright's own headless shell (`cd tools && npm install` once), `node tools/shot.mjs <url> <png>`; screenshots go to `tmp/` (git-ignored) – look at them.
 - Migrations: `dotnet tool restore`, `dotnet ef migrations add <Name> --project src/DriftKing.Module --output-dir Data/Migrations` (design-time factory: the own
   local Postgres 2780, `DRIFTKING_DESIGN_DB` overrides it). The plugin migrates its schema at start and seeds missing content (`SeedLogic`).
 - Map lengths: `node scripts/maps-length.mjs` writes `lengthM` into `wwwroot/data/maps.json` (the server embeds the file for the plausibility checks).

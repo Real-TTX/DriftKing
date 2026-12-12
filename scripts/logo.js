@@ -9,7 +9,7 @@
 //   logo-dark the same for dark surfaces: DRIFT in white, KING in neon pink with glow, cyan speed streaks
 //   hero      the wide picture (1200 x 630): night sky, a skyline with lit windows, the road vanishing into the night, the mark, the word mark, the tagline
 // The word mark is converted to paths with fontkit (npm install in tools/ once), so the SVGs need no web font.
-// The PNG icons, the Windows icon and the hero/cover PNGs are made from these files with scripts/icons.ps1 (Edge headless).
+// The PNG icons, the Windows icon and the hero/cover PNGs are made from these files with scripts/icons.ps1 (Playwright's headless shell).
 //   node scripts/logo.js
 const fs = require('fs');
 const path = require('path');
