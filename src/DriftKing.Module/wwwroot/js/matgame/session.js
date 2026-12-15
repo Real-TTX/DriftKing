@@ -4,6 +4,7 @@
 // The host API is docs/PROTOCOL.md "Host API" (/api/matgame/...).
 
 import { host, secure, storage } from './host.js';
+import { tokenKey } from './servers.js';
 import { versionHeaders } from './version.js';
 
 function deviceName(info) {
@@ -56,7 +57,7 @@ export class Session {
     }
 
     tokenKey() {
-        return `token:${this.server}`;
+        return tokenKey(this.server);
     }
 
     /** Headers of a request to the master (bearer + version in an app, antiforgery in the browser). */
