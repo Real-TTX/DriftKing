@@ -90,7 +90,7 @@ const SPACES = Object.freeze({
 });
 
 /** The space of each map (catalog.js MAPS keys). */
-const MAP_SPACE = Object.freeze({ pass: 'open', deck: 'hall', harbor: 'yard', city: 'street' });
+const MAP_SPACE = Object.freeze({ pass: 'open', deck: 'hall', harbor: 'yard', city: 'street', airfield: 'yard', bay: 'open', shrine: 'open' });
 
 // ---- small helpers
 
@@ -732,13 +732,17 @@ class EngineVoice {
      * @param {Mixer} mixer
      * @param {{ turbo?: number, own?: boolean, body?: string, layout?: 'i4'|'i6'|'v8', cylinders?: number, seed?: number }} [options]
      */
-    constructor(mixer, { turbo = 0, own = false, body, layout, cylinders, seed } = {}) {
+    constructor(mixer, { turbo = 0, own = false, body, layout, cylinders, seed, exhaust } = {}) {
         const ctx = mixer.context;
         this.mixer = mixer;
         this.context = ctx;
         this.own = own;
         this.turbo = num(turbo, 0, 0, 5);
         this.layout = pickLayout({ layout, cylinders, body });
+        // [resonance, gain in dB, low-pass multiplier, rasp]. Do not alter the shared engine waves.
+        const pipe = { street: [0.9, 2, 0.88, 1.15], twin: [0.82, 3, 1.18, 1.35],
+            quad: [0.73, 4, 1.32, 1.65], race: [1.12, 1, 1.85, 2.25] }[exhaust] ?? [1, 0, 1, 1];
+        this.pipe = pipe;
         this.cylinders = this.layout.cylinders;
         this.rng = mulberry32(seed ?? mixer.nextSeed());
         /** What happened (the self-test reads it). */
@@ -804,8 +808,8 @@ class EngineVoice {
         shaper.curve = driveCurve();
         const [boomF, boomGain, boomQ] = this.layout.boom;
         const [formantF, formantGain, formantQ] = this.layout.formant;
-        const boom = biquadNode(ctx, 'peaking', boomF, boomQ, boomGain);
-        const formant = biquadNode(ctx, 'peaking', formantF, formantQ, formantGain);
+        const boom = biquadNode(ctx, 'peaking', boomF * pipe[0], boomQ, boomGain + pipe[1]);
+        const formant = biquadNode(ctx, 'peaking', formantF * pipe[0], formantQ, formantGain);
         this.tone = biquadNode(ctx, 'lowpass', 1200, 0.75);
         this.level = gainNode(ctx, 0);
         on.connect(this.onGain).connect(this.mix);
@@ -920,12 +924,12 @@ class EngineVoice {
         const cents = 6 * Math.sin(t * 3.1 + this.phase[0]) + 4 * Math.sin(t * 7.7 + this.phase[1]) + (this.rng() - 0.5) * 4 * (1 - rn);
         const cycle = (rpm / 120) * doppler * 2 ** (cents / 1200);
         for (const o of this.pulses) glide(o.frequency, cycle, t, 0.015 * tau);
-        const rasp = this.layout.key === 'i6' ? 0.85 : 1;
+        const rasp = (this.layout.key === 'i6' ? 0.85 : 1) * this.pipe[3];
         glide(this.onGain.gain, (0.18 + 0.82 * L) * (0.55 + 0.5 * rn), t, 0.02 * tau);
         glide(this.offGain.gain, (1 - L) * (0.42 + 0.4 * rn) * 0.85, t, 0.02 * tau);
         glide(this.raspGate.gain, (0.02 + 0.07 * L * rn + 0.02 * rn) * rasp, t, 0.03 * tau);
         glide(this.raspDepth.gain, (0.03 + 0.22 * L) * (0.35 + 0.65 * rn) * rasp, t, 0.03 * tau);
-        glide(this.tone.frequency, (650 + 2400 * L + 1800 * rn * (0.35 + 0.65 * L)) * doppler, t, 0.04 * tau);
+        glide(this.tone.frequency, this.pipe[2] * (650 + 2400 * L + 1800 * rn * (0.35 + 0.65 * L)) * doppler, t, 0.04 * tau);
         const rough = 1 + (this.rng() - 0.5) * 0.12 * (1 - rn);
         glide(this.level.gain, LEVEL.engine * this.layout.level * (0.5 + 0.5 * rn) * (0.55 + 0.45 * L) * rough, t, 0.025 * tau);
 

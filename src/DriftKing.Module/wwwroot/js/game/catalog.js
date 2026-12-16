@@ -56,6 +56,10 @@ export const MAPS = Object.freeze({
     deck: { name: 'Parkdeck 7', kind: 'Parkhaus' },
     harbor: { name: 'Kaikō-Docks', kind: 'Hafen' },
     city: { name: 'Neon-Viertel', kind: 'Stadt' },
+    airfield: { name: 'Hikari Airfield', kind: 'Flugplatz' },
+    bay: { name: 'Shiosai-Brücke', kind: 'Küste' },
+    shrine: { name: 'Akari-Hain', kind: 'Tempelwald' },
+    tokyo: { name: 'Tokio bei Nacht', kind: 'Open World', openWorld: true },
 });
 
 export const MODES = Object.freeze({
@@ -78,6 +82,12 @@ export const DECALS = Object.freeze({
     kanji: 'Schriftzeichen',
     sakura: 'Kirschblüten',
     flames: 'Flammen',
+    ember: 'Ember',
+    voltage: 'Voltage',
+    steel: 'Steel',
+    tsuru: 'Tsuru',
+    koi: 'Koi',
+    kasumi: 'Kasumi',
 });
 
 /**

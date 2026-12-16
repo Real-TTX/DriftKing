@@ -20,7 +20,7 @@ const COLOURS = [[0xe6e6e2, 30], [0xa3a7ad, 18], [0x121316, 16], [0x575b62, 10],
 const WHEEL = 0.31;
 
 /** The geometries of one shape: { body, trim, glass } (paint / vertex-coloured trim / glass). */
-function shapeGeometries(shape, quality) {
+export function shapeGeometries(shape, quality, { opaqueGlass = false } = {}) {
     const s = SHAPES[shape];
     const pbr = quality !== 'low';
     const L = s.length;
@@ -104,7 +104,11 @@ function shapeGeometries(shape, quality) {
             if (pbr) trim.push(paint(new THREE.CircleGeometry(0.055, 6).rotateY(-out).translate(x + side * 0.097, WHEEL, z), 0x3a3c40));
         }
     }
-    trim.push(paint(new THREE.BoxGeometry(hb * 2 - 0.12, yt - yb - 0.06, zbF - zbR - 0.25).translate(0, (yb + yt) / 2 - 0.02, (zbF + zbR) / 2), 0x09090b));
+    // The cabin must fit inside the narrower roof, including the sloped front and rear screens.
+    if (!opaqueGlass) {
+        trim.push(paint(new THREE.BoxGeometry(ht * 2 - 0.04, yt - yb - 0.06, ztF - ztR - 0.03)
+            .translate(0, (yb + yt) / 2 - 0.02, (ztF + ztR) / 2), 0x09090b));
+    }
     for (const side of [-1, 1]) {
         trim.push(paint(new THREE.BoxGeometry(0.34, 0.11, 0.06).translate(side * (W / 2 - 0.27), 0.64, zFront - 0.05), 0xc9cfd6));
         trim.push(paint(new THREE.BoxGeometry(0.36, shape === 'minivan' ? 0.3 : 0.12, 0.05).translate(side * (W / 2 - 0.22), shape === 'minivan' ? s.belt - 0.05 : s.belt - 0.13, zRear + 0.04), 0x5a0b10));

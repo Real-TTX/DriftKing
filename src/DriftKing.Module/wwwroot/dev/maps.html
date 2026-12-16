@@ -11,7 +11,7 @@
     <script type="importmap">{ "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }</script>
 </head>
 <body>
-    <!-- maps.html?map=pass|deck|harbor|city&view=top|orbit|road&time=night|dusk&quality=low|medium|high&at=0.3&h=3&look=25&side=0 (road: a camera on the course at that lap fraction, h m above it, side m off the centre line) -->
+    <!-- maps.html?map=pass|deck|harbor|city|airfield|bay|shrine|tokyo&view=top|orbit|road&time=night|dusk&quality=low|medium|high&at=0.3&h=3&look=25&side=0 (road: a camera on the course at that lap fraction, h m above it, side m off the centre line) -->
     <div id="dk-stage" class="stage"></div>
     <div id="info"></div>
     <script type="module">
@@ -24,7 +24,8 @@
         if (q.get('quality')) settings.set({ quality: q.get('quality') });
         const stage = createStage(document.getElementById('dk-stage'));
         const started = performance.now();
-        const world = await buildWorld(q.get('map') ?? 'city', { timeOfDay: q.get('time') ?? 'night' });
+        const key = q.get('map') ?? 'city';
+        const world = await buildWorld(key, { timeOfDay: q.get('time') ?? (['harbor', 'bay'].includes(key) ? 'dusk' : 'night') });
         const built = performance.now() - started;
         const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 2400);
         const course = world.course;
@@ -33,14 +34,18 @@
             minX = Math.min(minX, course.x[i]); maxX = Math.max(maxX, course.x[i]);
             minZ = Math.min(minZ, course.z[i]); maxZ = Math.max(maxZ, course.z[i]);
         }
+        if (key === 'tokyo') {
+            const { bounds } = await import('./js/game/world/maps/tokyo-plan.js');
+            ({ minX, maxX, minZ, maxZ } = bounds);
+        }
         const centre = new THREE.Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
         const span = Math.max(maxX - minX, maxZ - minZ);
         const view = q.get('view') ?? 'orbit';
         // window.view moves the road camera without a reload (tools/screenshots): at (lap fraction), height, look (m ahead), side (m off the centre line)
         const road = window.view = { at: Number(q.get('at') ?? 0), height: Number(q.get('h') ?? 3), look: Number(q.get('look') ?? 25), side: Number(q.get('side') ?? 0) };
         const target = new THREE.Vector3();
-        if (view === 'top') {
-            world.scene.fog = null;
+        if (view === 'top') world.scene.fog = null;
+        if (view === 'top' && key !== 'tokyo') {
             // the course as a bright line above everything
             const points = [];
             for (let i = 0; i <= course.count; i++) points.push(new THREE.Vector3(course.x[i % course.count], course.y[i % course.count] + 1, course.z[i % course.count]));

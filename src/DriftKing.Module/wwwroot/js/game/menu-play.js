@@ -5,16 +5,39 @@ import { api, session, BASE } from './api.js';
 import { nav } from './nav.js';
 import { MAPS, MODES, formatMoney, formatPoints, formatTime } from './catalog.js';
 import { html, raw, $, $$, icon, toast, busy, modal, medal } from './ui.js';
+import { loadMaps } from './world/world.js';
+import { Course } from './world/course.js';
+import { CAMERAS, presetName } from './menu-setup.js';
+import { settings } from './settings.js';
 import { frame, wireBack } from './menu.js';
 
 const DURATIONS = [60, 90, 120, 180, 300];
 
 // ---------------------------------------------------------------- shared: map cards and run options
 
+// Reuse the road centreline including its rounded corners and starting grid.
+const routes = new Map();
+async function loadRoutes() {
+    if (routes.size) return;
+    for (const def of await loadMaps()) {
+        const c = new Course(def);
+        const x0 = Math.min(...c.x), z0 = Math.min(...c.z);
+        const w = Math.max(...c.x) - x0, h = Math.max(...c.z) - z0;
+        const pts = [];
+        for (let i = 0; i < c.count; i += 4) pts.push(`${Math.round(c.x[i] - x0)},${Math.round(c.z[i] - z0)}`);
+        routes.set(def.key, html`<svg aria-hidden="true" class="track-route" viewBox="-20 -20 ${w + 40} ${h + 40}">
+            <polygon points="${pts.join(' ')}" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2" vector-effect="non-scaling-stroke" />
+            <circle cx="${c.x[0] - x0}" cy="${c.z[0] - z0}" r="${Math.max(w, h) / 22}" fill="#ff2e88" />
+        </svg>`);
+    }
+}
+
 function mapCards(maps, selected) {
-    return raw(maps.map(m => html`<button class="map-card map-card--${m.key} ${m.key === selected ? 'active' : ''}" data-map="${m.key}" ${m.locked ? 'disabled' : ''}>
-        <span class="map-art" aria-hidden="true"></span>
-        <span class="map-info"><b>${m.name}</b><small>${MAPS[m.key]?.kind ?? ''} · ${(m.lengthM / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km · ${m.timeOfDay === 'dusk' ? 'Dämmerung' : 'Nacht'}</small></span>
+    return raw(maps.map(m => html`<button class="map-card map-card--${m.key} ${m.key === selected ? 'active' : ''}" aria-pressed="${m.key === selected}" data-map="${m.key}" ${m.locked ? 'disabled' : ''}>
+        <img class="map-art" alt="" src="img/tracks/${m.key}.jpg" />
+        ${raw(m.openWorld ? '' : routes.get(m.key) ?? '')}
+        ${m.key === selected ? raw(`<span class="map-check">${icon('check')}</span>`) : ''}
+        <span class="map-info"><b>${m.name}</b><small>${m.openWorld ? 'Open World · Duelle' : `${MAPS[m.key]?.kind ?? ''} · ${(m.lengthM / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} km · ${m.timeOfDay === 'dusk' ? 'Dämmerung' : 'Nacht'}`}</small></span>
         ${m.locked ? raw(`<span class="lock">${icon('lock')} ab Level ${m.unlockLevel}</span>`) : ''}
     </button>`).join(''));
 }
@@ -45,9 +68,10 @@ function wireOptions(el, o, changed) {
 // ---------------------------------------------------------------- alone against bots
 
 async function solo(el) {
-    const catalog = await api.get('/catalog');
+    const [catalog, garage] = await Promise.all([api.get('/catalog'), api.get('/garage'), loadRoutes()]);
+    const car = garage.cars.find(entry => entry.car.id === garage.selectedId)?.car;
     const maps = catalog.maps;
-    const saved = nav.lastSolo ?? {};
+    const saved = nav.soloOptions ?? nav.lastSolo ?? {};
     let o = {
         map: maps.find(m => m.key === saved.map && !m.locked)?.key ?? maps.find(m => !m.locked)?.key,
         mode: saved.mode ?? 'score',
@@ -56,13 +80,39 @@ async function solo(el) {
         bots: saved.bots ?? 3,
         botSkill: saved.botSkill ?? 4,
     };
-    el.innerHTML = frame('Fahren', 'Allein gegen Bots – auf Zeit, auf Punkte oder einfach so.');
+    el.innerHTML = frame('Fahren', 'Strecke wählen und Lauf zusammenstellen');
     wireBack(el);
     const body = $('.screen-body', el);
+    body.classList.add('run-setup');
     const render = () => {
-        body.innerHTML = html`<div class="map-grid">${mapCards(maps, o.map)}</div>
-            <div class="panel">${raw(optionsForm(o))}
-                <div class="row row--end"><button class="btn btn--go btn--big" data-start>${raw(icon('play'))} Los!</button></div></div>`;
+        nav.soloOptions = { ...o };
+        const track = maps.find(m => m.key === o.map);
+        const focused = document.activeElement;
+        const restore = ['map', 'mode', 'duration', 'bots', 'laps', 'skill'].find(k => focused?.dataset[k] != null);
+        body.innerHTML = html`<div>
+            <div class="map-grid">${mapCards(maps, o.map)}<button class="map-card city-link" data-tokyo>
+                    <img class="map-art" alt="" src="img/tracks/tokyo.jpg" />
+                    <span class="map-info"><b>Tokio bei Nacht</b><small>Open World · Story</small></span>
+                </button></div>
+            <div class="panel chosen-route">${raw(icon('route'))}<span><b>${track?.name}</b> ${track?.description}</span></div>
+        </div>
+        <div class="panel run-picker">
+            <div class="run-links">
+                <button data-garage>${raw(icon('car'))}<span>${car?.name ?? 'Garage'}</span>${raw(icon('wrench'))}</button>
+                <button data-setup>${raw(icon('drift'))}<span>${presetName()} · ${CAMERAS[settings.get().camera]}</span>${raw(icon('settings'))}</button>
+            </div>
+            ${raw(optionsForm(o))}
+            <button class="btn btn--go btn--big" data-start ${track ? '' : 'disabled'}>${raw(icon('play'))} Starten</button>
+        </div>`;
+        const grid = $('.map-grid', body);
+        const selected = $('.map-card.active', grid);
+        if (selected && grid.scrollWidth > grid.clientWidth) {
+            grid.scrollLeft = selected.getBoundingClientRect().left - grid.getBoundingClientRect().left;
+        }
+        if (restore) $(restore === 'skill' ? '[data-skill]' : `[data-${restore}="${focused.dataset[restore]}"]`, body)?.focus({ preventScroll: true });
+        $('[data-tokyo]', body).onclick = () => nav.show('tokyo', { back: 'solo' });
+        $('[data-garage]', body).onclick = () => nav.show('garage', { back: 'solo' });
+        $('[data-setup]', body).onclick = () => nav.show('settings', { back: 'solo' });
         $$('[data-map]', body).forEach(b => b.addEventListener('click', () => {
             o = { ...o, map: b.dataset.map };
             render();
@@ -138,7 +188,7 @@ function rank(medalKind) {
 // ---------------------------------------------------------------- online rooms
 
 async function online(el, params) {
-    el.innerHTML = frame('Online', 'Räume mit Freunden – Code teilen, bereit machen, los.');
+    el.innerHTML = frame(params.tokyo ? 'Tokio mit Freunden' : 'Online', 'Raum eröffnen, Code teilen und zusammen losfahren.', params.tokyo ? 'tokyo' : 'home');
     wireBack(el);
     const body = $('.screen-body', el);
     if (session.mode !== 'online') {
@@ -153,22 +203,79 @@ async function online(el, params) {
         const joined = await busy(null, () => api.invoke('JoinRoom', code));
         if (joined) nav.room = joined;
     }
+    if (nav.room?.map.key === 'tokyo' && ['countdown', 'running'].includes(nav.room.status)) {
+        await nav.run(nav.room);
+        return;
+    }
     if (nav.room && nav.room.status === 'lobby') return roomScreen(el, body);
     nav.room = null;
-    return lobbyScreen(body);
+    if (params.tokyo && !params.publicRooms) return friendsScreen(body);
+    return lobbyScreen(body, params.tokyo);
 }
 
-async function lobbyScreen(body) {
-    const catalog = await api.get('/catalog');
-    const maps = catalog.maps;
-    let o = { map: maps.find(m => !m.locked)?.key, mode: 'score', durationS: 120, laps: 3, bots: 0, botSkill: 5, isPrivate: false };
+// Private Tokyo rooms are ordinary MatGame rooms. Starting and joining skip the ready-up screen.
+async function friendsScreen(body) {
+    const { car } = await api.get('/home');
+    const master = new URL(session.server || location.origin, location.origin);
+    body.innerHTML = html`<div class="grid-2 friends-grid">
+        <section class="panel friends-host">
+            <div class="city-lobby-image"><span>東京 · SHIBUYA</span><b>Private Fahrt</b></div>
+            <div class="friends-actions">
+                <p>Starte in Shibuya. Deinen Raumcode siehst du während der Fahrt und in der Pause.</p>
+                <button class="btn btn--go" data-open-tokyo>${raw(icon('users'))} Raum starten</button>
+                <small class="hint">${session.serverName || 'MatGame'} · ${master.host}</small>
+            </div>
+        </section>
+        <section class="panel friends-join">
+            <span class="kicker">Einladung erhalten</span><h2>Freunden beitreten</h2>
+            <form data-tokyo-code>
+                <input name="code" class="code-input" aria-label="Vierstelliger Raumcode" required placeholder="CODE"
+                    autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" minlength="4" />
+                <button class="btn btn--go" type="submit">${raw(icon('play'))} Mitfahren</button>
+            </form>
+            <p class="hint">Dein Auto · ${car.name}</p>
+            <button class="btn btn--ghost" data-public-rooms>Öffentliche Tokio-Räume</button>
+        </section>
+    </div>`;
+    const form = $('[data-tokyo-code]', body);
+    const input = form.elements.code;
+    let pending = false;
+    const enter = (button, ...args) => busy(button, async () => {
+        if (pending) return;
+        pending = true;
+        try {
+            const room = await api.invoke(...args);
+            await nav.run(room);
+        } finally { pending = false; }
+    });
+    input.oninput = () => { input.value = input.value.toUpperCase(); };
+    input.onpaste = event => {
+        const text = event.clipboardData?.getData('text')?.trim() || '';
+        const code = /[?&]raum=([a-z0-9]{4})(?:[&#]|$)/i.exec(text)?.[1] ?? text;
+        event.preventDefault();
+        input.value = /^[a-z0-9]{4}$/i.test(code) ? code.toUpperCase() : '';
+        if (!input.value) toast('Gib den vierstelligen MatGame-Code ein.', 'bad');
+    };
+    form.onsubmit = event => {
+        event.preventDefault();
+        enter(event.submitter, 'JoinTokyo', input.value.trim().toUpperCase());
+    };
+    $('[data-open-tokyo]',body).onclick = e => enter(e.currentTarget,'OpenTokyo');
+    $('[data-public-rooms]',body).onclick = () => nav.show('online', { tokyo:true, publicRooms:true });
+    return { mayLeave: () => !pending };
+}
+
+async function lobbyScreen(body, tokyo) {
+    const [catalog] = await Promise.all([api.get('/catalog'), loadRoutes()]);
+    const maps = [{ key: 'tokyo', ...MAPS.tokyo }, ...catalog.maps.filter(m => m.key !== 'tokyo')];
+    let o = { map: tokyo ? 'tokyo' : catalog.maps.find(m => !m.locked)?.key, mode: 'score', durationS: 120, laps: 3, bots: 0, botSkill: 5, isPrivate: !!tokyo };
     let timer = null;
     const renderList = async () => {
-        const list = await api.invoke('ListRooms').catch(() => []);
+        const list = (await api.invoke('ListRooms').catch(() => [])).filter(r => !tokyo || r.map.key === 'tokyo');
         const host = $('[data-rooms]', body);
         if (!host) return;
         host.innerHTML = list.length
-            ? html`<ul class="room-list">${list.map(r => raw(html`<li><span><b>${r.host}</b><small>${r.map.name} · ${MODES[r.mode]?.name ?? r.mode}${r.bots ? ` · ${r.bots} Bots` : ''}</small></span>
+            ? html`<ul class="room-list">${list.map(r => raw(html`<li><span><b>${r.host}</b><small>${r.map.name} · ${r.map.key === 'tokyo' ? 'Open World' : MODES[r.mode]?.name ?? r.mode}${r.bots ? ` · ${r.bots} Bots` : ''}</small></span>
                 <span class="room-count">${r.humans}/${r.maxPlayers}</span><span class="code">${r.code}</span><button class="btn btn--small btn--go" data-join="${r.code}">Beitreten</button></li>`))}</ul>`
             : '<p class="hint">Gerade ist kein offener Raum da – mach einen auf!</p>';
         $$('[data-join]', host).forEach(b => b.addEventListener('click', () => busy(b, () => join(b.dataset.join))));
@@ -178,16 +285,19 @@ async function lobbyScreen(body) {
         nav.show('online');
     };
     const render = () => {
-        body.innerHTML = html`<div class="grid-2">
+        body.innerHTML = html`<div class="grid-2 room-picker ${tokyo ? 'is-tokyo' : ''}">
             <div class="panel">
+                ${!tokyo ? raw(html`<button class="city-friends" data-tokyo-friends>${raw(icon('users'))}<span><b>Tokio mit Freunden</b><small>Private Fahrt mit Raumcode</small></span>${raw(icon('play'))}</button>`) : ''}
+                <span class="kicker">Mit Code beitreten</span>
+                <form class="row join-form" data-code><input name="code" maxlength="4" placeholder="CODE" autocomplete="off" aria-label="Raum-Code" class="code-input" required /><button class="btn" type="submit">Beitreten</button></form>
                 <div class="row row--between"><span class="kicker">Offene Räume</span><button class="icon-btn" data-refresh aria-label="Aktualisieren">${raw(icon('route'))}</button></div>
                 <div data-rooms><p class="hint">Suche Räume …</p></div>
-                <form class="form row" data-code><input name="code" maxlength="4" placeholder="CODE" autocomplete="off" class="code-input" required /><button class="btn" type="submit">Mit Code beitreten</button></form>
             </div>
             <div class="panel">
                 <span class="kicker">Neuer Raum</span>
-                <div class="map-grid map-grid--small">${mapCards(maps, o.map)}</div>
-                ${raw(optionsForm(o, { withBots: false }))}
+                ${tokyo ? raw('<div class="city-lobby-image"><b>Tokio bei Nacht</b><span>Open World · Freie Fahrt</span></div>') :
+                    raw(html`<div class="map-grid map-grid--small">${mapCards(maps, o.map)}</div>`)}
+                ${o.map === 'tokyo' ? raw(html`<p class="city-room-note">${raw(icon('users'))}<span><b>Gemeinsam durch Tokio</b>Fahrt mit euren eigenen Autos. Freunde können auch später einsteigen. Rennen und Driftduelle startet ihr direkt auf der Straße.</span></p>`) : raw(optionsForm(o, { withBots: false }))}
                 <label class="check"><input type="checkbox" data-private ${o.isPrivate ? 'checked' : ''} /> Privat (nur mit Code)</label>
                 <div class="row row--end"><button class="btn btn--go" data-create>${raw(icon('plus'))} Raum eröffnen</button></div>
             </div></div>`;
@@ -199,6 +309,7 @@ async function lobbyScreen(body) {
             o = next;
             render();
         });
+        $('[data-tokyo-friends]', body)?.addEventListener('click', () => nav.show('online', { tokyo:true }));
         $('[data-private]', body).addEventListener('change', e => (o.isPrivate = e.target.checked));
         $('[data-refresh]', body).addEventListener('click', renderList);
         $('[data-code]', body).addEventListener('submit', e => {
@@ -206,7 +317,8 @@ async function lobbyScreen(body) {
             busy(e.submitter, () => join(String(new FormData(e.target).get('code')).trim().toUpperCase()));
         });
         $('[data-create]', body).addEventListener('click', e => busy(e.currentTarget, async () => {
-            nav.room = await api.invoke('CreateRoom', { ...o, competitionId: null });
+            const city = o.map === 'tokyo';
+            nav.room = await api.invoke('CreateRoom', { ...o, ...(city ? { mode: 'freeride', bots: 0 } : {}), competitionId: null });
             nav.show('online');
         }));
         renderList();
@@ -219,22 +331,25 @@ async function lobbyScreen(body) {
 function roomScreen(el, body) {
     const me = session.player?.id;
     const render = room => {
+        if (!body.isConnected || room.status !== 'lobby') return;
         nav.room = room;
         const mine = room.seats.find(s => s.playerId === me);
         const isHost = mine && mine.seat === room.hostSeat;
         const others = room.seats.filter(s => s.kind === 'human' && s.seat !== room.hostSeat);
         const allReady = others.every(s => s.ready);
-        const link = `${location.origin}${BASE}?raum=${room.code}`;
+        const link = invitationUrl(room.code);
+        const city = room.map.key === 'tokyo';
         body.innerHTML = html`<div class="grid-2">
             <div class="panel">
                 <div class="room-code"><span class="kicker">Raum-Code</span><b class="code code--big">${room.code}</b>
                     <button class="btn btn--small" data-copy>${raw(icon('link'))} Einladung kopieren</button></div>
-                <dl class="room-facts"><dt>Strecke</dt><dd>${room.map.name}</dd><dt>Modus</dt><dd>${MODES[room.mode]?.name ?? room.mode}</dd>
+                <dl class="room-facts"><dt>Strecke</dt><dd>${room.map.name}</dd><dt>Modus</dt><dd>${city ? 'Open World' : MODES[room.mode]?.name ?? room.mode}</dd>
                     <dt>${room.mode === 'race' ? 'Runden' : 'Zeit'}</dt><dd>${room.mode === 'race' ? room.laps : room.mode === 'score' ? `${room.durationS} s` : 'ohne Uhr'}</dd>
-                    <dt>Bots</dt><dd>${room.bots ? `${room.bots} (Können ${room.botSkill})` : 'keine'}</dd><dt>Plätze</dt><dd>${room.seats.length}/${room.maxPlayers}</dd></dl>
+                    <dt>${city ? 'Einstieg' : 'Bots'}</dt><dd>${city ? 'jederzeit' : room.bots ? `${room.bots} (Können ${room.botSkill})` : 'keine'}</dd><dt>Plätze</dt><dd>${room.seats.length}/${room.maxPlayers}</dd></dl>
             </div>
             <div class="panel">
                 <span class="kicker">Fahrer</span>
+                ${city ? raw('<p class="hint">Start in Shibuya · F für ein Rennen, G für ein Driftduell. In der Pause kannst du Freunde zum Raum einladen.</p>') : ''}
                 <ul class="seat-list">${room.seats.map(s => raw(html`<li class="${s.playerId === me ? 'me' : ''}">
                     <span class="swatch" style="background:${s.car.paint}"></span><span><b>${s.name}</b><small>${s.car.name}</small></span>
                     ${s.seat === room.hostSeat ? raw(`<em class="tag">${icon('crown')} Gastgeber</em>`) : raw(`<em class="tag ${s.ready ? 'tag--ok' : ''}">${s.ready ? 'bereit' : 'wartet'}</em>`)}</li>`))}</ul>
@@ -246,7 +361,8 @@ function roomScreen(el, body) {
                 </div>
             </div></div>`;
         $('[data-copy]', body).addEventListener('click', () => {
-            navigator.clipboard?.writeText(link).then(() => toast('Einladung kopiert.', 'good'), () => toast(link, 'info', 8000));
+            if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => toast('Einladung kopiert.', 'good'), () => toast(link, 'info', 8000));
+            else toast(link, 'info', 8000);
         });
         $('[data-leave]', body).addEventListener('click', e => busy(e.currentTarget, async () => {
             await api.invoke('LeaveRoom');
@@ -265,6 +381,11 @@ function roomScreen(el, body) {
     // after a garage visit the room takes the selected car
     api.invoke('ChangeCar').then(render, () => {});
     return { leave: off };
+}
+
+export function invitationUrl(code) {
+    const origin = session.server ? new URL(session.server, location.origin).origin : location.origin;
+    return `${origin}${BASE}?raum=${encodeURIComponent(code)}`;
 }
 
 export const playScreens = { solo, competitions, online };

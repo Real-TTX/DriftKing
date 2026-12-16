@@ -19,18 +19,20 @@ const CYCLE = 1600;
  * Builds the viaduct (into the facade and props batches) and the trains (their own moving meshes).
  * @returns {{ update(dt: number): void }}
  */
-export function buildRail(ctx, { facades, props, emissive, wires, roads, propsMaterial, emissiveMaterial }) {
+export function buildRail(ctx, { facades, props, emissive, wires, roads, propsMaterial, emissiveMaterial, terminal }) {
+    // The short city shuttle has end stations. The original course uses an open through line.
+    const from = terminal ? -terminal : RAIL.from, to = terminal ?? RAIL.to;
     const frame = new Frame(RAIL.x, 0, 0);
     const concrete = 0xa8a49c;
     const top = DECK + GIRDER;
     const clearOf = z => roads.every(r => Math.abs(z - r) > 15);
-    for (let z = RAIL.from + 20; z <= RAIL.to - 20; z += 32) {
+    for (let z = from + 20; z <= to - 20; z += 32) {
         if (!clearOf(z)) continue;
         facades.block('concrete', frame, 2.0, DECK - 1.55, 1.6, 0, 0, z, concrete, { top: false });
         facades.block('concrete', frame, 9.4, 1.0, 1.9, 0, DECK - 1.55, z, concrete, { bottom: true, top: false });
         frame.cylinder(props, 0.1, 0.1, DECK - 1.55, 1.15, 0, z + 0.6, 0x5a5c60, { rough: 0.5, metal: 0.3, open: true }, 6);
     }
-    for (let z = RAIL.from; z < RAIL.to; z += 100) {
+    for (let z = from; z < to; z += 100) {
         const zc = z + 50;
         facades.block('concrete', frame, 10, GIRDER, 100, 0, DECK, zc, 0x9a968e, { bottom: true });
         for (const side of [-1, 1]) facades.block('concrete', frame, 0.25, 1.3, 100, side * 4.88, top, zc, 0xb4b0a8, { top: true });
@@ -44,7 +46,7 @@ export function buildRail(ctx, { facades, props, emissive, wires, roads, propsMa
     }
     // catenary masts (H frames) and the contact wires
     let last = null;
-    for (let z = RAIL.from + 10; z <= RAIL.to - 10; z += 45) {
+    for (let z = from + 10; z <= to - 10; z += 45) {
         for (const side of [-1, 1]) frame.box(props, 0.22, 6.0, 0.22, side * 4.55, top + 3.0, z, 0x5a5e62, { rough: 0.5, metal: 0.7 });
         frame.box(props, 9.3, 0.3, 0.22, 0, top + 5.6, z, 0x5a5e62, { rough: 0.5, metal: 0.7 });
         if (last !== null) {
@@ -82,11 +84,18 @@ export function buildRail(ctx, { facades, props, emissive, wires, roads, propsMa
         update(dt) {
             time += dt;
             for (const t of trains) {
+                if (terminal) {
+                    // Both tracks shuttle independently. A cosine eases the trains into each station.
+                    const span = terminal - 12 - t.length / 2;
+                    const progress = Math.cos((time + t.offset / SPEED) * SPEED / span);
+                    t.group.position.z = t.dir * (span * progress - t.length / 2);
+                    continue;
+                }
                 const run = (time * SPEED + t.offset) % CYCLE;
                 // the head runs from one end of the line to the other; outside the line the train is hidden
-                const head = RAIL.from - 60 + run;
+                const head = from - 60 + run;
                 const tail = head - t.length;
-                t.group.visible = tail < RAIL.to - 10 && head > RAIL.from + 10;
+                t.group.visible = tail < to - 10 && head > from + 10;
                 t.group.position.z = t.dir > 0 ? tail : -tail;
             }
         },

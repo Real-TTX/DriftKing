@@ -78,6 +78,45 @@ public sealed class LocalGameTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Livery_and_decal_changes_preserve_driver_number_and_colours_on_the_grid()
+    {
+        var id = (await GetAsync("/garage")).GetProperty("selectedId").GetInt64();
+        var path = $"/garage/{id}/look";
+        await SendAsync("PUT", path, new { number = 37 });
+        await SendAsync("PUT", path, new { paint = "#075551", rims = "#dcad5b", neon = "#3ef08a", decal = "koi" });
+        await SendAsync("PUT", path, new { decal = "kasumi" });
+        var room = await InvokeAsync("Solo", new RoomOptions("deck", "freeride", null, null, 0, null, null, null));
+        var car = room.GetProperty("seats")[0].GetProperty("car");
+        Assert.Equal("kasumi", car.GetProperty("decal").GetString());
+        Assert.Equal(37, car.GetProperty("number").GetInt32());
+        Assert.Equal("#075551", car.GetProperty("paint").GetString());
+        Assert.Equal("#dcad5b", car.GetProperty("rims").GetString());
+        Assert.Equal("#3ef08a", car.GetProperty("neon").GetString());
+    }
+
+    [Fact]
+    public async Task Fitment_survives_a_paint_change_and_reaches_the_starting_grid()
+    {
+        var id = (await GetAsync("/garage")).GetProperty("selectedId").GetInt64();
+        var path = $"/garage/{id}/look";
+        var fitment = new { spacerFront = 15, spacerRear = 40, camberFront = 3, camberRear = 2, lowering = 30, exhaust = "quad", finish = "titanium",
+            pressureFront = 20, pressureRear = 28, shorterDrive = 10 };
+        await SendAsync("PUT", path, new { fitment });
+        await SendAsync("PUT", path, new { paint = "#104aff" });
+        var failed = await _game.RequestAsync("PUT", path, JsonSerializer.SerializeToElement(new { fitment = fitment with { spacerRear = 61 } }), CancellationToken.None);
+        Assert.Equal(400, failed.Status);
+        foreach (var invalid in new[] { fitment with { shorterDrive = 21 }, fitment with { pressureFront = 0 }, fitment with { exhaust = "other" } })
+        {
+            var response = await _game.RequestAsync("PUT", path, JsonSerializer.SerializeToElement(new { fitment = invalid }), CancellationToken.None);
+            Assert.Equal(400, response.Status);
+        }
+        Assert.Contains("titanium", await File.ReadAllTextAsync(Path.Combine(_host.DataDirectory, LocalProfile.FileName)));
+        var room = await InvokeAsync("Solo", new RoomOptions("deck", "freeride", null, null, 0, null, null, null));
+        var actual = room.GetProperty("seats")[0].GetProperty("car").GetProperty("fitment");
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(fitment), actual));
+    }
+
+    [Fact]
     public async Task A_solo_run_ends_with_results_and_pays_the_driver()
     {
         var before = (await GetAsync("/session")).GetProperty("player").GetProperty("money").GetInt64();
@@ -127,6 +166,23 @@ public sealed class LocalGameTests : IAsyncLifetime
     [Fact]
     public async Task Online_rooms_are_not_offline()
         => await Assert.ThrowsAsync<InvalidOperationException>(() => _game.InvokeAsync("CreateRoom", [JsonSerializer.SerializeToElement(new { })], CancellationToken.None));
+
+    [Theory]
+    [InlineData("Challenge")]
+    [InlineData("AnswerDuel")]
+    [InlineData("CancelDuel")]
+    public async Task Player_duels_require_an_online_room(string method)
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _game.InvokeAsync(method, [], CancellationToken.None));
+        Assert.Contains("Online-Raum", error.Message);
+    }
+
+    [Fact]
+    public async Task Offline_tuners_need_no_reservation()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _game.InvokeAsync("ChallengeTuner", [], CancellationToken.None));
+        Assert.Contains("offline", error.Message);
+    }
 
     private async Task<JsonElement> GetAsync(string path)
     {

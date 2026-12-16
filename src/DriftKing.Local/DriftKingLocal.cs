@@ -163,6 +163,9 @@ public sealed class DriftKingLocal : ILocalGame
                 "LeaveRoom" => Leave(),
                 "State" => State(Arg<int>(args, 0), Arg<double[]>(args, 1)),
                 "Finish" => Finish(Arg<int>(args, 0), Arg<FinishInput>(args, 1)),
+                "ChallengeTuner" => throw new BusinessException("Die Tuner in Tokio fährst du offline direkt im Spiel."),
+                "Challenge" or "AnswerDuel" or "CancelDuel"
+                    => throw new BusinessException("Duelle mit anderen Spielern gibt es nur in einem Online-Raum."),
                 "CreateRoom" or "JoinRoom" or "Configure" or "Ready" or "ChangeCar" or "StartRoom"
                     => throw new BusinessException("Online-Räume gibt es nur mit einem Server – offline fährst du gegen Bots."),
                 _ => throw new BusinessException($"Das gibt es offline nicht ({method})."),
@@ -386,7 +389,7 @@ public sealed class DriftKingLocal : ILocalGame
 
     private GarageView Look(long id, LookBody body)
     {
-        GarageRules.SetLook(Own(id), body.Paint, body.Rims, body.Neon, body.Decal, body.Number);
+        GarageRules.SetLook(Own(id), body.Paint, body.Rims, body.Neon, body.Decal, body.Number, body.Fitment);
         return Garage();
     }
 
@@ -460,7 +463,7 @@ public sealed class DriftKingLocal : ILocalGame
 
     private sealed record UpgradeBody(string? Part);
 
-    private sealed record LookBody(string? Paint, string? Rims, string? Neon, string? Decal, int? Number);
+    private sealed record LookBody(string? Paint, string? Rims, string? Neon, string? Decal, int? Number, Fitment? Fitment = null);
 
     private sealed record SelectBody(long Id);
 }

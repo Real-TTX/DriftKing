@@ -13,6 +13,7 @@ import { BODY_KEYS as KEYS, designOf } from './model-bodies.js';
 import { carMaterials, paintMaterial, reverseMaterial, tailMaterial } from './model-materials.js';
 import { liveryTexture } from './model-livery.js';
 import { Buckets, buildParts } from './model-parts.js';
+import { installFitment } from './fitment.js';
 import { wheelGeometries } from './model-wheels.js';
 import { applyMeasures, carManifestReady, carModelEntry, loadCarModel, loadedCarModel, releaseCarModels, swapInModel } from './model-glb.js';
 
@@ -280,7 +281,10 @@ export function buildCar(view, { quality = settings.get().quality } = {}) {
             });
         },
     };
-    car.userData.ready = attachModel(car, view, quality, { bodyLod, nearBody, farBody, wheelLod, shadow, neonPlane, variant, lodDistance });
+    car.userData.ready = attachModel(car, view, quality, { bodyLod, nearBody, farBody, wheelLod, shadow, neonPlane, variant, lodDistance }).then(loaded => {
+        if (!car.userData.disposed) installFitment(car.userData, view.fitment);
+        return loaded;
+    });
     return car;
 }
 

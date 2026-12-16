@@ -14,6 +14,9 @@ export const nav = {
     /** The options of the last solo run (for "Nochmal"). */
     lastSolo: null,
 
+    /** In-progress solo choices survive side trips to setup or the garage. */
+    soloOptions: null,
+
     /** The room the player sits in online (RoomView) or null. */
     room: null,
 };

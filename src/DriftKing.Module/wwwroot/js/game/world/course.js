@@ -220,6 +220,32 @@ export class Course {
     }
 }
 
+/**
+ * The two edges of the course at lateral ±(width/2 + offset) as polylines [{ x, y, z }] (every `every` samples),
+ * and (when colliders are given) walls along them.
+ */
+export function courseEdges(course, offset, { every = 2, colliders = null } = {}) {
+    const left = [];
+    const right = [];
+    const d = course.width / 2 + offset;
+    for (let i = 0; i < course.count; i += every) {
+        const lx = course.tz[i];
+        const lz = -course.tx[i];
+        left.push({ x: course.x[i] + lx * d, y: course.y[i], z: course.z[i] + lz * d });
+        right.push({ x: course.x[i] - lx * d, y: course.y[i], z: course.z[i] - lz * d });
+    }
+    if (colliders) {
+        for (const line of [left, right]) {
+            for (let k = 0; k < line.length; k++) {
+                const a = line[k];
+                const b = line[(k + 1) % line.length];
+                colliders.addSegment(a.x, a.z, b.x, b.z);
+            }
+        }
+    }
+    return { left, right };
+}
+
 function dist(ax, az, bx, bz) {
     return Math.hypot(bx - ax, bz - az);
 }

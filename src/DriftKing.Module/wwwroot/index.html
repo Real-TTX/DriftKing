@@ -8,7 +8,7 @@
     <meta name="matgame-version" content="" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#0b0a18" />
-    <meta name="description" content="DriftKing – Nacht-Drift auf Bergpass, Parkdeck, Hafen und im Neon-Viertel: eigene Autos, Tuning, Wettbewerbe und Mehrspieler." />
+    <meta name="description" content="DriftKing – Tokio als Open World mit Story, sieben Rennstrecken, eigene Autos, Tuning, Cockpit, Wettbewerbe und Mehrspieler." />
     <title>DriftKing</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png" />
@@ -19,6 +19,8 @@
     <link rel="stylesheet" href="css/base.css" />
     <link rel="stylesheet" href="css/hud.css" />
     <link rel="stylesheet" href="css/menu.css" />
+    <link rel="stylesheet" href="css/tokyo.css" />
+    <link rel="stylesheet" href="css/duels.css" />
     <script type="importmap">{ "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }</script>
     <script src="lib/signalr/signalr.min.js" defer></script>
 </head>
@@ -29,7 +31,7 @@
     <header id="dk-top" class="top" hidden></header>
     <main id="dk-menu" class="menu" hidden></main>
     <div id="dk-overlay" class="overlay" hidden></div>
-    <div id="dk-loading" class="loading-layer" hidden><div class="loader"><span>LÄDT …</span></div></div>
+    <div id="dk-loading" class="loading-layer" hidden><div class="loader" role="status"><span>DriftKing</span><small></small></div></div>
     <div id="dk-toasts" class="toasts" aria-live="polite"></div>
     <div id="dk-boot" class="boot"><img src="img/logo/driftking-logo-dark.svg" alt="DriftKing" /><span>Reifen werden vorgewärmt …</span></div>
     <noscript>DriftKing braucht JavaScript und WebGL.</noscript>

@@ -14,8 +14,9 @@
     <script type="importmap">{ "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/" } }</script>
 </head>
 <body>
-    <!-- drive.html?map=pass|deck|harbor|city&body=coupe&mode=freeride|score|race&bots=3&time=night|dusk&quality=low|medium|high
-         &duration=120&laps=2&autopilot=1&goals=1&camera=chase|near|hood|orbit&echo=1&car=s14a&botcars=kaze,g81  – a run without a server (the own car with the keyboard or the autopilot);
+    <!-- drive.html?map=pass|deck|harbor|city|airfield|bay|shrine&body=coupe&mode=freeride|score|race&bots=3&time=night|dusk&quality=low|medium|high
+         &duration=120&laps=2&autopilot=1&goals=1&camera=chase|near|hood|cockpit|orbit&cockpitFov=72&weather=clear|rain
+         &echo=1&car=s14a&botcars=kaze,g81  – a run without a server (the own car with the keyboard or the autopilot);
          echo=1 adds a remote seat that replays the own car 1 s later through run.remote (tests the network path) -->
     <div id="dk-stage" class="stage"></div>
     <div id="dk-hud" class="hud" hidden></div>
@@ -31,6 +32,9 @@
         const q = new URLSearchParams(location.search);
         if (q.get('quality')) settings.set({ quality: q.get('quality') });
         if (q.get('camera') && q.get('camera') !== 'orbit') settings.set({ camera: q.get('camera') });
+        const fov = Number(q.get('cockpitFov'));
+        if (fov >= 60 && fov <= 84) settings.set({ cockpitFov: fov });
+        if (['rain', 'clear'].includes(q.get('weather'))) settings.set({ weather: q.get('weather') });
         const stage = createStage(document.getElementById('dk-stage'));
         const key = q.get('map') ?? 'city';
         const def = await mapDef(key);
@@ -50,7 +54,7 @@
         let paused = false;
         const finished = [];
         const run = await startRun(stage, {
-            map: { key, name: def.name, timeOfDay: q.get('time') ?? 'night' },
+            map: { key, name: def.name, timeOfDay: q.get('time') ?? (['bay', 'harbor'].includes(key) ? 'dusk' : 'night') },
             mode,
             laps: Number(q.get('laps') ?? def.defaultLaps),
             durationS: Number(q.get('duration') ?? 90),

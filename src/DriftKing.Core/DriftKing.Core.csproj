@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\DriftKing.Module\wwwroot\data\maps.json" LogicalName="DriftKing.maps.json" Condition="Exists('..\DriftKing.Module\wwwroot\data\maps.json')" />
+    <EmbeddedResource Include="..\DriftKing.Module\wwwroot\data\tokyo-duels.json" LogicalName="DriftKing.tokyo-duels.json" />
+    <EmbeddedResource Include="..\DriftKing.Module\wwwroot\data\tokyo-sprints.json" LogicalName="DriftKing.tokyo-sprints.json" />
   </ItemGroup>
 
   <ItemGroup>

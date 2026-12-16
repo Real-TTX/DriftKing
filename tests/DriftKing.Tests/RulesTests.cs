@@ -106,6 +106,12 @@ public sealed class RulesTests
     public void Looks_accept_only_known_values()
     {
         var garage = GarageRules.NewCar(1, Starter, 7);
+        foreach (var decal in Looks.Decals)
+        {
+            GarageRules.SetLook(garage, null, null, null, decal, null);
+            Assert.Equal(decal, garage.Decal);
+            Assert.NotEqual(decal, Looks.DecalName(decal));
+        }
         GarageRules.SetLook(garage, "#FF2E88", "#16151f", "none", "kanji", 86);
         Assert.Equal("#ff2e88", garage.Paint);
         Assert.Null(garage.Neon);

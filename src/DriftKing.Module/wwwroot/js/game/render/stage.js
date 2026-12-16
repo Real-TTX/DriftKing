@@ -150,6 +150,8 @@ export function createStage(host) {
             renderer.render(shown.scene, shown.camera);
             if (fog) fog.color.copy(fogColor);
         }
+        // Read a requested frame before the browser discards the WebGL drawing buffer.
+        shown.afterRender?.(renderer.domElement);
     }
     const fogColor = new THREE.Color();
 

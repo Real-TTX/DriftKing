@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace DriftKing.Data;
@@ -71,6 +72,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(g => g.Rims).HasMaxLength(7);
             e.Property(g => g.Neon).HasMaxLength(7);
             e.Property(g => g.Decal).HasMaxLength(24);
+            e.Property(g => g.Fitment).HasColumnType("jsonb").HasConversion(
+                parts => JsonSerializer.Serialize(parts, JsonSerializerOptions.Web),
+                json => JsonSerializer.Deserialize<Fitment>(json, JsonSerializerOptions.Web));
             e.HasOne(g => g.Car).WithMany().HasForeignKey(g => g.CarId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Player>().WithMany().HasForeignKey(g => g.PlayerId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(g => new { g.PlayerId, g.CarId }).IsUnique();

@@ -149,6 +149,10 @@ public sealed class Car : SoftDeleteEntity
     public bool IsEnabled { get; set; } = true;
 }
 
+/// <summary>Extra fitment per wheel (mm), negative camber added in degrees, lowering (mm), exhaust hardware, cold pressure (0.1 bar) and gear speed reduction (%).</summary>
+public sealed record Fitment(int SpacerFront = 0, int SpacerRear = 0, int CamberFront = 0, int CamberRear = 0, int Lowering = 0,
+    string Exhaust = "stock", string Finish = "steel", int PressureFront = 22, int PressureRear = 22, int ShorterDrive = 0);
+
 /// <summary>A car a player owns, with its tuning levels and its look.</summary>
 public sealed class GarageCar : SoftDeleteEntity
 {
@@ -168,6 +172,8 @@ public sealed class GarageCar : SoftDeleteEntity
     public string Decal { get; set; } = "none";
 
     public int Number { get; set; } = 7;
+
+    public Fitment? Fitment { get; set; }
 
     public int Engine { get; set; }
 

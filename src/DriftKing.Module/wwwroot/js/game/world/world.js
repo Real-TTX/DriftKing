@@ -17,8 +17,11 @@ import * as pass from './maps/pass.js';
 import * as deck from './maps/deck.js';
 import * as harbor from './maps/harbor.js';
 import * as city from './maps/city.js';
+import * as airfield from './maps/airfield.js';
+import * as bay from './maps/bay.js';
+import * as shrine from './maps/shrine.js';
 
-const BUILDERS = { pass, deck, harbor, city };
+const BUILDERS = { pass, deck, harbor, city, airfield, bay, shrine };
 
 /** How much a map builds per quality (props, trees, particles). */
 export const DETAIL = { low: 0.45, medium: 1, high: 1.5 };
@@ -43,13 +46,13 @@ export async function mapDef(key) {
 
 /**
  * Builds the world of a map.
- * @param {string} key pass | deck | harbor | city
+ * @param {string} key The map key in data/maps.json.
  * @param {{ timeOfDay?: 'night'|'dusk', quality?: string, lightReserve?: number }} [options]
  *        lightReserve: pool lights to keep for sources added after the build (world.lights.add – e.g. the cars' headlights)
  */
 export async function buildWorld(key, { timeOfDay = 'night', quality = settings.get().quality, lightReserve = 0 } = {}) {
     const def = await mapDef(key);
-    const builder = BUILDERS[key];
+    const builder = key === 'tokyo' ? await import('./maps/tokyo.js') : BUILDERS[key];
     // materials and textures made for another quality are not needed any more (a world still showing them would upload them again)
     trimMaterials(quality);
     const course = new Course(def);
@@ -58,7 +61,8 @@ export async function buildWorld(key, { timeOfDay = 'night', quality = settings.
     const env = buildEnvironment(scene, { timeOfDay, quality, seed: key.length * 13 });
     // reflections and the image-based fill: a night (or dusk) street (not on low: Lambert would only pay for an ambient term the hemisphere
     // light gives for free); the stage reads the post settings of the time of day from the scene
-    const envMap = quality === 'low' ? null : environmentFor(timeOfDay);
+    // The bay uses the water's own sunset texture for reflections and does not need the street PMREM.
+    const envMap = quality === 'low' || key === 'bay' ? null : environmentFor(timeOfDay);
     scene.environment = envMap;
     scene.environmentIntensity = env.palette.envIntensity;
     scene.userData.post = env.palette.post;
@@ -120,12 +124,15 @@ export async function buildWorld(key, { timeOfDay = 'night', quality = settings.
         lights,
         /** The quality the world was built for. */
         quality,
-        /** True when the ground is flat (no slopes: deck, harbour, city). */
+        /** True when the ground has no slopes. */
         flat: flatY !== null,
-        /** The height of the ground at (x, z) (the course height on the pass, flat elsewhere). */
-        groundAt(x, z, hintIndex = hint.index) {
+        /** Multilevel maps choose their collision layer, slope and ground by the previous height. */
+        collidersAt: extra.collidersAt,
+        slopeAt: extra.slopeAt,
+        groundAt(x, z, hintIndex) {
+            if (extra.groundAt) return extra.groundAt(x, z, hintIndex ?? 0);
             if (flatY !== null) return flatY;
-            const at = course.locate(x, z, hintIndex);
+            const at = course.locate(x, z, hintIndex ?? hint.index);
             hint.index = at.index;
             return at.y;
         },
@@ -134,11 +141,12 @@ export async function buildWorld(key, { timeOfDay = 'night', quality = settings.
          * @param {number} dt
          * @param {THREE.Vector3} target the camera position
          * @param {THREE.Camera} [camera] the camera (its view direction lets the lights favour what is in front)
+         * @param {number} [elapsed] shared clock in seconds for traffic lights
          */
-        update(dt, target, camera) {
+        update(dt, target, camera, elapsed) {
             env.update(dt, target);
             lights.update(target, dt, camera ? camera.getWorldDirection(forward) : undefined);
-            extra.update?.(dt);
+            extra.update?.(dt, elapsed, target);
         },
         dispose() {
             lights.dispose();

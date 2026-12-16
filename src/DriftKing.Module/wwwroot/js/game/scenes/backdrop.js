@@ -13,6 +13,7 @@ import { settings } from '../settings.js';
 import { buildWorld } from '../world/world.js';
 import { CarPhysics, collideCars } from '../car/physics.js';
 import { BotDriver } from '../car/bot.js';
+import { preloadCarModels } from '../car/model-glb.js';
 import { Vehicle } from '../car/vehicle.js';
 import { showcaseCar } from '../car/showcase.js';
 import { rng } from '../render/kit.js';
@@ -47,7 +48,7 @@ const TOO_CLOSE = 2.9;
  * @returns {Promise<{ dispose(): void }>}
  */
 export async function createBackdrop(stage, { map = 'city', timeOfDay = 'night' } = {}) {
-    const views = [showcaseCar('fastback', 3), showcaseCar('coupe', 0)];
+    const views = [{ ...showcaseCar('fastback', 3), key: 'kitsune' }, { ...showcaseCar('coupe', 0), key: 'kaze' }];
     let set = await buildSet(map, timeOfDay, settings.get().quality, views);
     const course = set.world.course;
     const ceiling = CEILING[map] ?? 4.2;
@@ -139,6 +140,7 @@ export async function createBackdrop(stage, { map = 'city', timeOfDay = 'night' 
  */
 async function buildSet(map, timeOfDay, quality, views) {
     const pbr = quality !== 'low';
+    if (pbr) void preloadCarModels(views.map(v => v.key));
     const lightReserve = pbr ? Math.min(HEADLIGHT_RESERVE, views.length) : 0;
     const world = await buildWorld(map, { timeOfDay, quality, lightReserve });
     const { scene } = world;
@@ -154,9 +156,10 @@ async function buildSet(map, timeOfDay, quality, views) {
     const vehicles = views.map(v => {
         const vehicle = new Vehicle(v);
         scene.add(vehicle.model);
-        carLights.add(vehicle.model, { neon: v.neon ?? null });
         return vehicle;
     });
+    await Promise.all(vehicles.map(vehicle => vehicle.parts.ready));
+    vehicles.forEach(vehicle => carLights.add(vehicle.model, { neon: vehicle.view.neon ?? null }));
     smoke.focus = vehicles[0].model.position;
     const states = new Map();
     const stateOf = model => states.get(model);

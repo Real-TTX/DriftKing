@@ -1,6 +1,8 @@
 // The player's own settings of this device (localStorage "driftking.settings"): sound, picture quality, camera, driving aids, gearbox.
 // Read anywhere with settings.get(); the options screen changes them with settings.set({ ... }) and everyone listening hears it.
 
+import { HANDLING_DEFAULTS, readHandling } from './car/handling.js';
+
 const KEY = 'driftking.settings';
 
 const DEFAULTS = Object.freeze({
@@ -13,10 +15,19 @@ const DEFAULTS = Object.freeze({
      * real lights, shadows, smoke particles, detail (docs/RENDERING.md, "Pipeline and quality tiers").
      */
     quality: 'medium',
-    /** The camera of a run: 'chase' (behind the car) | 'near' (close chase) | 'hood' (bonnet). */
+    /** The camera of a run: 'chase' (behind the car) | 'near' (close chase) | 'hood' (bonnet) | 'cockpit'. */
     camera: 'chase',
-    /** Counter-steer assist 0..1 (0 = none, 1 = strong help catching a slide). */
-    assist: 0.5,
+    cockpitFov: 72,
+    cameraMotion: 1,
+    telemetry: false,
+    instruments: true,
+    smokeRate: 1,
+    backfire: true,
+    weather: 'clear',
+    traffic: 'normal',
+    trafficCollisions: true,
+    speedLines: true,
+    ...HANDLING_DEFAULTS,
     /** Gearbox: 'auto' | 'manual' (Q/E or the gamepad shoulder buttons shift). */
     transmission: 'auto',
     /** Speed unit of the HUD: 'kmh' | 'mph'. */
@@ -31,7 +42,8 @@ let current = load();
 function load() {
     try {
         const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-        return { ...DEFAULTS, ...(stored && typeof stored === 'object' ? stored : {}) };
+        const prefs = { ...DEFAULTS, ...(stored && typeof stored === 'object' ? stored : {}) };
+        return { ...prefs, ...readHandling(prefs) };
     } catch {
         return { ...DEFAULTS };
     }

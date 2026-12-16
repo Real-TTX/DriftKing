@@ -2,7 +2,7 @@
 // in tubes on dark backings, shop fascias, rooftop billboards, vending-machine fronts, stand signs) and a builder that places the faces
 // (one unlit mesh: the atlas × an HDR gain, so tubes burn at 5–6 and acrylic faces at 2–3 and bloom), their housings and brackets (the props
 // batch), glow points for low, real light for the big ones near the road and reflection sources for the wet street.
-// Words are German or neutral; every glyph is invented (kit.drawGlyph); nothing copies a real brand.
+// The district can supply its own local text for each sign type. Decorative glyphs are invented (kit.drawGlyph).
 
 import * as THREE from 'three';
 import { canvasTexture, drawGlyph, rng } from '../../render/kit.js';
@@ -54,7 +54,7 @@ const cellColours = {
 };
 
 /** Draws the atlas (deterministic: seeded). half = low quality (512 × 1024). */
-function drawAtlas(half) {
+function drawAtlas(half, words = {}) {
     const scale = half ? 0.5 : 1;
     const random = rng(4711);
     return canvasTexture(1024 * scale, 2048 * scale, ctx => {
@@ -65,19 +65,19 @@ function drawAtlas(half) {
             const l = LAYOUT[section];
             return { x: l.x + (k % l.columns) * l.w, y: l.y + Math.floor(k / l.columns) * l.h, w: l.w, h: l.h };
         };
-        for (let k = 0; k < LAYOUT.panel.count; k++) drawPanel(ctx, random, cell('panel', k), k);
-        for (let k = 0; k < LAYOUT.neon.count; k++) drawNeonWord(ctx, random, cell('neon', k), k);
-        for (let k = 0; k < LAYOUT.fascia.count; k++) drawFascia(ctx, random, cell('fascia', k), k);
-        for (let k = 0; k < LAYOUT.billboard.count; k++) drawBillboard(ctx, random, cell('billboard', k), k);
+        for (let k = 0; k < LAYOUT.panel.count; k++) drawPanel(ctx, random, cell('panel', k), k, words.panel);
+        for (let k = 0; k < LAYOUT.neon.count; k++) drawNeonWord(ctx, random, cell('neon', k), k, words.neon);
+        for (let k = 0; k < LAYOUT.fascia.count; k++) drawFascia(ctx, random, cell('fascia', k), k, words.fascia);
+        for (let k = 0; k < LAYOUT.billboard.count; k++) drawBillboard(ctx, random, cell('billboard', k), k, words.billboard);
         for (let k = 0; k < LAYOUT.vending.count; k++) drawVending(ctx, random, cell('vending', k), k);
-        for (let k = 0; k < LAYOUT.stand.count; k++) drawStand(ctx, random, cell('stand', k), k);
+        for (let k = 0; k < LAYOUT.stand.count; k++) drawStand(ctx, random, cell('stand', k), k, words.stand);
     });
 }
 
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 /** A backlit acrylic panel of a sign tower: a coloured face with an invented glyph pair, a floor number or a short word. */
-function drawPanel(ctx, random, c, k) {
+function drawPanel(ctx, random, c, k, words = PANEL_WORDS) {
     const background = ACRYLIC[k % ACRYLIC.length];
     const dark = background === PANEL_DARK;
     // the face is drawn a little below full white: × the sign gain it lands at 2–3 (a lit face), the tubes of the dark ones at 5–6
@@ -108,7 +108,7 @@ function drawPanel(ctx, random, c, k) {
         ctx.font = `bold 34px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(PANEL_WORDS[k % PANEL_WORDS.length], c.x + 64, c.y + 88);
+        ctx.fillText(words[k % words.length], c.x + 64, c.y + 88);
         ctx.lineWidth = 7;
         drawGlyph(ctx, random, c.x + 40, c.y + 10, 46);
     }
@@ -120,13 +120,13 @@ function drawPanel(ctx, random, c, k) {
 }
 
 /** A neon word: glass tubes on a black backing – a wide coloured glow, the tube in full colour and a pale core. */
-function drawNeonWord(ctx, random, c, k) {
+function drawNeonWord(ctx, random, c, k, words = NEON_WORDS) {
     const colour = NEON[(k * 3 + 1) % NEON.length];
     const tube = hex(colour);
     ctx.fillStyle = '#08070c';
     roundRect(ctx, c.x + 4, c.y + 6, c.w - 8, c.h - 12, 14);
     ctx.fill();
-    const word = NEON_WORDS[k % NEON_WORDS.length];
+    const word = words[k % words.length];
     ctx.font = `${k % 2 ? 'italic ' : ''}bold ${word.length > 7 ? 62 : 78}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -163,7 +163,7 @@ function drawNeonWord(ctx, random, c, k) {
 }
 
 /** A shop fascia: a backlit sign board with the shop's word and an invented glyph, a coloured band. */
-function drawFascia(ctx, random, c, k) {
+function drawFascia(ctx, random, c, k, words = FASCIA_WORDS) {
     const background = FASCIA_BACKGROUNDS[k % FASCIA_BACKGROUNDS.length];
     const lightFace = ['#f4f1e6', '#f5d000'].includes(background);
     ctx.fillStyle = shade(background, lightFace ? 0.6 : 0.74);
@@ -176,7 +176,7 @@ function drawFascia(ctx, random, c, k) {
     ctx.font = `bold 54px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(FASCIA_WORDS[k % FASCIA_WORDS.length], c.x + 96, c.y + c.h / 2 - 4);
+    ctx.fillText(words[k % words.length], c.x + 96, c.y + c.h / 2 - 4);
     ctx.lineWidth = 7;
     drawGlyph(ctx, random, c.x + 22, c.y + 14, 58);
     ctx.strokeStyle = 'rgba(0,0,0,0.6)';
@@ -184,8 +184,8 @@ function drawFascia(ctx, random, c, k) {
     ctx.strokeRect(c.x + 3, c.y + 3, c.w - 6, c.h - 6);
 }
 
-/** A rooftop billboard: a gradient, big invented glyphs, a round emblem and a short German line. */
-function drawBillboard(ctx, random, c, k) {
+/** A rooftop billboard with a gradient, big invented glyphs, a round emblem and a short tagline. */
+function drawBillboard(ctx, random, c, k, words = [['NEU', 'NACHTMARKT'], ['24 H', 'HEISS & FRISCH']]) {
     const g = ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h);
     const a = k === 0 ? '#2a1a6a' : '#6a1030';
     const b = k === 0 ? '#c02a8a' : '#f08a20';
@@ -201,14 +201,14 @@ function drawBillboard(ctx, random, c, k) {
     ctx.font = `bold 46px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(k === 0 ? 'NEU' : '24 H', c.x + c.w * 0.78, c.y + c.h * 0.48);
+    ctx.fillText(words[k][0], c.x + c.w * 0.78, c.y + c.h * 0.48);
     ctx.strokeStyle = '#f6f2ea';
     ctx.lineWidth = 11;
     for (let i = 0; i < 3; i++) drawGlyph(ctx, random, c.x + 26 + i * 96, c.y + 30, 84);
     ctx.fillStyle = '#f6f2ea';
     ctx.font = `bold 40px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText(k === 0 ? 'NACHTMARKT' : 'HEISS & FRISCH', c.x + 28, c.y + c.h - 44);
+    ctx.fillText(words[k][1], c.x + 28, c.y + c.h - 44);
 }
 
 /** A vending machine front: a lit display of drinks in four rows, the dark slot area below, a coloured top band. */
@@ -239,7 +239,7 @@ function drawVending(ctx, random, c, k) {
 }
 
 /** A small stand sign on the pavement: a lit face with a word and a glyph. */
-function drawStand(ctx, random, c, k) {
+function drawStand(ctx, random, c, k, words = STAND_WORDS) {
     const background = STAND_BACKGROUNDS[k];
     ctx.fillStyle = shade(background, 0.75);
     ctx.fillRect(c.x + 6, c.y + 6, c.w - 12, c.h - 12);
@@ -249,7 +249,7 @@ function drawStand(ctx, random, c, k) {
     ctx.font = `bold 36px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(STAND_WORDS[k], c.x + c.w / 2, c.y + 46);
+    ctx.fillText(words[k], c.x + c.w / 2, c.y + 46);
     ctx.lineWidth = 7;
     drawGlyph(ctx, random, c.x + 30, c.y + 84, 68);
     drawGlyph(ctx, random, c.x + 30, c.y + 150, 56);
@@ -289,10 +289,12 @@ const SIGN_GAIN = 5.5;
 export class CitySigns {
     /**
      * @param {object} ctx the map context
-     * @param {{ props: import('./city-kit.js').Batch, reflect: (x:number, z:number, y:number, hex:number, width:number, strength:number) => void }} o
+     * @param {{ props: import('./city-kit.js').Batch, reflect: (x:number, z:number, y:number, hex:number, width:number, strength:number) => void, words?: object, gain?: number }} o
      */
-    constructor(ctx, { props, reflect }) {
+    constructor(ctx, { props, reflect, words, gain = SIGN_GAIN }) {
         this.ctx = ctx;
+        this.words = words;
+        this.gain = gain;
         this.props = props;
         this.reflect = reflect;
         this.random = ctx.random;
@@ -449,9 +451,9 @@ export class CitySigns {
         geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colours, 3));
         geometry.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.indices, 1) : new THREE.Uint16BufferAttribute(this.indices, 1));
         geometry.computeBoundingSphere();
-        const atlas = drawAtlas(this.ctx.quality === 'low');
+        const atlas = drawAtlas(this.ctx.quality === 'low', this.words);
         atlas.anisotropy = 8;
-        const material = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, color: new THREE.Color(SIGN_GAIN, SIGN_GAIN, SIGN_GAIN) });
+        const material = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, color: new THREE.Color(this.gain, this.gain, this.gain) });
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = 'signs';
         root.add(mesh);

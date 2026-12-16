@@ -1,0 +1,120 @@
+/* Direct entry to a private MatGame city. */
+.friends-grid { align-items:start; }
+.friends-grid .city-lobby-image {
+    margin:0; min-height:clamp(170px,26vh,320px);
+    background:linear-gradient(0deg,#0d091efa,#120c250d 78%),url(../img/tracks/place-8.jpg) center 40%/cover;
+}
+.panel.friends-host { padding:0; overflow:hidden; }
+.friends-actions, .panel.friends-join { padding:clamp(16px,2.4vw,32px); }
+.friends-actions, .friends-join, .friends-join form {
+    display:grid; gap:15px; min-width:0;
+}
+.friends-join h2 { margin:0; font:400 36px/1.12 var(--dk-display); }
+.friends-grid p { line-height:1.55; margin:0; }
+.friends-join [data-public-rooms] { border-top:1px solid var(--dk-line); margin-top:4px; }
+.friends-actions .hint { line-height:1.5; display:block; }
+.friends-join .code-input {
+    display:block; min-width:0; width:100%; min-height:64px; color:var(--dk-cyan); background:#0d0a1e;
+    padding:10px 8px; border:1px solid #676481; border-radius:8px;
+    font:700 29px var(--dk-mono); letter-spacing:.28em; text-align:center; text-transform:uppercase;
+}
+.friends-join .code-input:focus { border-color:var(--dk-cyan); }
+.city-share { display:grid; grid-template-columns:1fr auto; gap:8px; }
+.city-share b { font-family:var(--dk-mono); color:var(--dk-cyan); letter-spacing:.09em; }
+@media (max-width:570px) {
+    .friends-join h2 { font-size:28px; }
+    .friends-actions, .friends-join { gap:10px; }
+    .friends-grid .city-lobby-image { min-height:130px; }
+}
+/* Tokyo online rooms, roaming drivers and head-to-head challenges */
+.room-picker { align-items: start; }
+.room-picker .join-form { flex-wrap: nowrap; border-bottom: 1px solid var(--dk-line); padding-bottom: 20px; margin-bottom: 12px; }
+.room-picker .join-form input { width: 140px; min-width: 90px; height: 45px; text-align: center; }
+.room-picker .join-form .btn { flex: 1; min-height: 45px; }
+.room-picker .map-grid--small { max-height: min(32vh, 295px); overflow: auto; padding: 4px; scrollbar-width: thin; }
+.city-lobby-image {
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; margin-top: 8px; padding: 20px;
+    background: linear-gradient(0deg,#060416f7 0%,#0604164a 68%),url(../img/tracks/tokyo.jpg) center/cover;
+    border-radius: 12px; min-height: clamp(110px,22vh,225px);
+}
+.city-lobby-image b { font: 400 32px var(--dk-display); }
+.city-lobby-image span { font-size: 13px; font-weight: bold; color: var(--dk-cyan); }
+.city-friends, .city-room-note {
+    display: flex; align-items: center; gap: 12px; color: var(--dk-text); padding: 12px 14px;
+    background: linear-gradient(115deg,#0b3347c9,#17172c); border: 1px solid #29e7ff73; border-radius: 10px;
+    text-align: left; font-size: 15px;
+}
+.city-friends span { flex: 1; }
+.city-friends b, .city-room-note b { display: block; color: var(--dk-cyan); }
+.city-friends .ico, .city-room-note .ico { width: 22px; height: 22px; color: var(--dk-cyan); flex: none; }
+.city-friends small { margin-top: 2px; display: block; color: var(--dk-muted); }
+.city-friends:hover { border-color: var(--dk-cyan); background: #144359; }
+.city-room-note { font-size: 14px; line-height: 1.5; }
+.city-room-note b { font-size: 16px; }
+.city-duels {
+    position: absolute; top: var(--hud-pad); right: var(--hud-pad); z-index: 3;
+    background: linear-gradient(112deg,#160f20ed,#0d091bee); padding: 11px 14px;
+    border-right: 3px solid #ffab4a; display: grid; gap: 4px; max-width: 37vw;
+    font-size: 13px; pointer-events: auto;
+}
+.city-duels small { text-transform: uppercase; color: #ffb75a; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+.city-duels b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; }
+.city-duels > div { display: flex; gap: 6px; justify-content: space-between; min-width: 0; align-items: center; }
+.city-duels button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 7px 10px; border-radius: 6px; border: 1px solid #ffffff3d; background: #ffffff10;
+    color: #fff; font: 650 12px var(--dk-ui); cursor: pointer; touch-action: manipulation;
+}
+.city-duels button:hover { border-color: white; }
+.city-duels button:is([data-duel="race"], [data-duel="accept"]) { background: #bb1258; }
+.city-duels button[data-duel="drift"] { background: #005e72; }
+.city-duels kbd { font: 700 11px var(--dk-mono); box-shadow: inset 0 0 0 1px #ffffff42; padding: 2px 4px; border-radius: 4px; }
+.duel-score { min-width: 190px; }
+.duel-score strong { font: bold 16px var(--dk-mono); color: var(--dk-cyan); white-space: nowrap; }
+.duel-score:last-child strong { color: #ffbb67; }
+.city-tag, .city-crew {
+    position: absolute; padding: 4px 9px; color: #ffe2b7; background: #120d20d9; border-radius: 6px;
+    font-size: 12px; font-weight: 700; border-bottom: 2px solid #ffab4a;
+    max-width: 140px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.city-tag { transform: translate(-50%, -100%); }
+.city-tag.is-friend, .city-crew { color: var(--dk-cyan); border-color: var(--dk-cyan); }
+.city-tag.is-target { background: #411537e6; border-color: var(--dk-pink); color: #fff; }
+.city-crew { pointer-events:auto; cursor:pointer; padding:7px 10px; bottom: var(--hud-pad); left: calc(var(--hud-pad) + 188px); max-width: 185px; font-family: var(--dk-mono); }
+.hud--city:has(.city-duels:not([hidden])) .city-radio { top: 138px; }
+@media (max-width: 870px), (max-height: 600px) {
+    .city-friends { padding: 8px; font-size: 13px; }
+    .city-options .city-friends .ico { display: block; }
+    .city-duels { padding: 6px 8px; font-size: 11px; max-width: 38vw; gap: 3px; }
+    .city-duels b, .duel-score strong { font-size: 12px; }
+    .city-duels small { font-size: 9px; }
+    .city-duels button { padding: 6px; font-size: 11px; min-height: 30px; }
+    .city-duels kbd { display: none; }
+    .city-duels > div { gap: 3px; }
+    .city-tag { font-size: 10px; }
+    .city-crew { bottom: auto; top: 60px; left: 50%; transform: translateX(-50%); font-size: 10px; }
+    .hud--city .city-duels:not([hidden]) ~ .city-radio { top: 117px; }
+}
+@media (pointer:coarse) {
+    .city-duels kbd { display: none; }
+    .city-duels button { min-height: 36px; }
+}
+@media (max-width: 600px) and (min-height: 521px) {
+    .city-duels { max-width: 64vw; top: 96px; }
+    .city-crew { top: 51px; left: auto; right: 8px; transform: none; }
+    .hud--city .city-duels:not([hidden]) ~ .city-radio { top: 195px; }
+    .hud--city:has(.city-duels) .hud-data { max-width: 29vw; }
+}
+@media (min-width: 660px) and (max-height: 570px) {
+    .city-friends small { display: none; }
+    .city-options .city-friends { padding-block: 5px; }
+}
+@media (max-width: 430px) {
+    .city-duels > div { flex-wrap: wrap; }
+    .city-crew { padding-inline: 5px; }
+}
+@media (min-width: 871px) and (max-height: 795px) {
+    .city-options.panel { gap: 8px; padding: 12px; }
+    .city-cars button { padding: 8px 10px; }
+    .city-friends { padding-block: 8px; }
+}

@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { disposeMaterial, isShared, markShared } from '../render/kit.js';
 import { materialsFor } from '../render/materials.js';
 import { carMaterials, LAMP } from './model-materials.js';
+import { modelLivery, projectPaintUv } from './model-livery.js';
 
 const BASE = new URL('../../../', import.meta.url);
 const CORNERS = ['fl', 'fr', 'rl', 'rr'];
@@ -38,7 +39,7 @@ function gltfLoader() {
 
 /** Loads data/car-models.json once (started when this module is imported). */
 export function loadCarManifest() {
-    manifestPromise ??= fetch(new URL('data/car-models.json', BASE), { cache: 'no-cache' })
+    manifestPromise ??= fetch(new URL('data/car-models.json', BASE), { cache: 'no-cache', signal: AbortSignal.timeout(6000) })
         .then(r => (r.ok ? r.json() : null))
         .catch(() => null)
         .then(data => {
@@ -74,7 +75,14 @@ export function loadCarModel(key) {
     promise = loadCarManifest().then(cars => {
         const entry = cars[key];
         if (!entry) throw new Error(`no model for car "${key}"`);
-        return gltfLoader().then(l => l.loadAsync(new URL(`${entry.url}?v=${entry.v ?? ''}`, BASE).href)).then(gltf => {
+        // The entire grid waits on model readiness. An unavailable asset must resolve to the procedural body.
+        const url = new URL(`${entry.url}?v=${entry.v ?? ''}`, BASE);
+        const bytes = fetch(url, { signal: AbortSignal.timeout(9000) }).then(response => {
+            if (!response.ok) throw new Error(`Car model HTTP ${response.status}`);
+            return response.arrayBuffer();
+        });
+        return Promise.all([gltfLoader(), bytes]).then(([loader, data]) =>
+            loader.parseAsync(data, new URL('.', url).href)).then(gltf => {
             const template = makeTemplate(gltf, entry, key);
             loaded.set(key, template);
             return template;
@@ -120,8 +128,13 @@ function makeTemplate(gltf, entry, key) {
     }
     const parts = [template.body, template.far, ...CORNERS.flatMap(c => [template.wheels[c].spin, template.wheels[c].caliper])];
     for (const part of parts) {
+        part?.updateMatrixWorld(true);
         part?.traverse(o => {
             if (!o.isMesh) return;
+            // One set of UVs per shared paint mesh, regardless of how many cars use this model.
+            if (entry.paintable !== false && roleOf(o.material) === 'paint' && !o.geometry.attributes.uv) {
+                projectPaintUv(o.geometry, o.matrixWorld, entry.width);
+            }
             markShared(o.geometry);
             for (const m of list(o.material)) markShared(m);
         });
@@ -191,11 +204,15 @@ function sharedSet(template, quality) {
 }
 
 /** The car's own paint: clear-coated, metallic in the middle tones, a pearl shift on light colours (no flakes: the model's UVs are not metric). */
-function ownPaint(quality, colour, source) {
+function ownPaint(quality, colour, source, view, entry) {
     const hsl = colour.getHSL({});
     const metallic = hsl.l > 0.82 ? 0.25 : hsl.s < 0.12 ? 0.55 : 0.6;
     const pearl = hsl.l > 0.82 ? 0.55 : 0;
     const m = materialsFor(quality).carPaint(colour, { metallic, pearl });
+    if (view.decal && view.decal !== 'none') {
+        m.map = modelLivery(view, entry, quality);
+        m.color.set(0xffffff);
+    }
     m.normalMap = null;
     m.side = source.side ?? THREE.FrontSide;
     return m;
@@ -305,7 +322,7 @@ export function swapInModel(car, template, view, quality, ctx) {
         const role = roleOf(source);
         let m;
         if (role === 'paint' && entry.paintable !== false) {
-            m = paint ??= ownPaint(quality, paintColour, source);
+            m = paint ??= ownPaint(quality, paintColour, source, view, entry);
         } else if (role === 'rim' && !source.map) {
             m = carShared.rim(view.rims ?? '#c9ccd6');
         } else if (role === 'light_tail') {

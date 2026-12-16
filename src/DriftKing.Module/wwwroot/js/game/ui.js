@@ -61,6 +61,13 @@ export function icon(name, cls = '') {
     return `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ''}</svg>`;
 }
 
+export async function copyInvite(value, label) {
+    try {
+        await navigator.clipboard.writeText(value);
+        toast(`${label} kopiert.`, 'good');
+    } catch { toast(value, 'info', 8000); }
+}
+
 /** A short message at the bottom (kind: info | good | bad). */
 export function toast(text, kind = 'info', life = 3200) {
     const host = document.getElementById('dk-toasts');

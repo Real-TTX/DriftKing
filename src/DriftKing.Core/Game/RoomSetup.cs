@@ -7,6 +7,12 @@ namespace DriftKing.Game;
 public static class RoomSetup
 {
     public const int DefaultDurationS = 120;
+    public const string CityKey = "tokyo";
+
+    /// <summary>The open city is unranked and has no timed course or database map. Its traffic does not occupy seats.</summary>
+    public static RoomSettings City(RoomOptions options, int maxPlayers)
+        => new(new MapRef(CityKey, "Tokio bei Nacht", "night"), 0, GameMode.Freeride, 0, 0, 0, 0,
+            options.IsPrivate ?? false, false, Math.Clamp(maxPlayers, 2, 8));
 
     /// <summary>A room on a map (free play, score attack or race; online or solo).</summary>
     public static RoomSettings For(Map map, RoomOptions options, int maxPlayers, bool solo)

@@ -41,9 +41,27 @@ public sealed class RoomRegistry(IHubContext<DriftHub> hub, IServiceScopeFactory
     /// <summary>Everybody in the room gets the room as it is now.</summary>
     public Task BroadcastAsync(DriftRoom room) => hub.Clients.Group(room.Code).SendAsync("Room", room.View(null, DateTime.UtcNow));
 
+    /// <summary>Send a private challenge or score update only to the original pair still bound to this city.</summary>
+    public async Task SendDuelsAsync(DriftRoom room)
+    {
+        while (room.NextDuelUpdate() is { } update)
+        {
+            var recipients = update.Connections.Where(c => OfConnection(c) == room).ToArray();
+            if (recipients.Length > 0)
+            {
+                await hub.Clients.Clients(recipients).SendAsync("Duel", update.View);
+            }
+        }
+    }
+
     /// <summary>The run started: its record in the database.</summary>
     public async Task StartedAsync(DriftRoom room)
     {
+        if (room.Settings.IsCity)
+        {
+            return;
+        }
+
         try
         {
             using var scope = scopes.CreateScope();
@@ -140,6 +158,11 @@ public sealed class GameTicker(RoomRegistry registry, ILogger<GameTicker> log) :
                     else if (wasCountdown && room.Status == RoomStatus.Running)
                     {
                         await registry.BroadcastAsync(room);
+                    }
+
+                    if (room.Settings.IsCity)
+                    {
+                        await registry.SendDuelsAsync(room);
                     }
                 }
                 catch (Exception e)

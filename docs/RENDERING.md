@@ -386,11 +386,10 @@ The cars with a real model (downloaded CC BY models, prepared by `tools/cars/` �
 `data/car-credits.json` (settings → Credits). `car/model-glb.js` does the runtime; `buildCar(view)` (unchanged API) uses it when `view.key`
 has an entry:
 
-- **Low never loads a model** (no download, the procedural car as before). Medium/high: buildCar returns the procedural car at once and
-  swaps the model in when it is loaded – synchronously when it is loaded already (the garage repaints without a flicker);
-  `userData.ready` resolves to `true` then. The model's measures (lamp mounts, profile, beam, shadow, neon) are put on the car at once when
-  the manifest is loaded, so the run's lamps (`fx/carlights.js` reads `lightMounts` in `add()`) and the camera get the real car's.
-  `preloadCarModels(keys)` (model-glb.js) can start the downloads early (the menu, the garage list – not wired yet).
+- **Loading.** On medium and high, `preloadCarModels(keys)` begins fetching models while a course is built. The backdrop and grid
+  wait for every seat's `userData.ready` before the first frame and lamp registration. The garage hides each model until ready
+  and ignores stale completions after switching cars. Low uses procedural cars throughout. A failed download keeps the procedural
+  body for that car for the scene's lifetime.
 - **One file per car, loaded once**: geometry, the model's textures and kept materials are shared by every car of that key
   (`userData.shared`); per car: the paint (`carPaint` in the garage colour, no flakes – the model's UVs are not metric), the tail, brake
   and reverse lamps (Vehicle drives them as before). `trimCarCache('low')` frees all loaded models.
@@ -401,7 +400,11 @@ has an entry:
 - **Wheels**: `wheel_fl/fr/rl/rr` hang in the procedural car's pivots (steer, camber, spin – Vehicle unchanged), `caliper_xx` steer
   without spinning. **LOD**: the file has a far model (≈ 9 k triangles, 4–5 draw calls) behind the same THREE.LOD; the wheels switch
   3 m later than the body. Neon tubes and the ground glow, glow points and the contact shadow follow the model's measures.
-  Decals and the number are **procedural only** (the livery atlas needs the procedural shells' UVs): a car with a model shows none.
+  `model-livery.js` projects the shared paint meshes in car-local metres for side designs and numbers. With no design the paint is clear.
+- **Fitment.** The garage and race apply wheel offsets relative to the original pivots. Skids and smoke follow the adjusted contact positions.
+  The near LOD draws aftermarket tips as one merged mesh with its own flame mounts. The low factory skirts of the GR86 limit its visual drop to 24 mm.
+- **Cockpit.** The four drive cameras share the same rig. The cockpit hides the exterior shell, keeps car lighting and renders a common
+  interior with live gauges and steering. The rain effect combines depth-tested streaks and windscreen droplets swept by the wipers.
 - **Budgets per car**: file ≤ 3 MB (meshopt geometry, WebP textures), near ≈ 60–90 k triangles (default 80 k), far ≈ 9 k, textures
   ≤ 1024² (base colour, emissive) and ≤ 512² (normal, ORM), ≈ 20 body + ≈ 12–16 wheel draw calls (merge roles to stay there).
   Measured with the test car (a 359 k triangle model → 78 k / 9 k, 0.73 MB): +15 draw calls and +30 k triangles per car in view on

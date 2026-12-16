@@ -1,11 +1,13 @@
 // DriftKing · run/camera.js – the camera of a run, filmed like a modern racing game: a close chase camera just over the roof that has
 // weight – it trails the turns a little, falls back when the car pulls and closes in under braking, looks into the drift, banks a few degrees
 // in a slide and shivers at high speed and on hits. 'near' sits tighter and lower (the rear of the car fills the lower half), 'hood' rides
-// on the bonnet and moves with the body; after the finish a slow orbit around the car.
+// on the bonnet and moves with the body; 'cockpit' looks through the windscreen. After the finish a slow orbit around the car.
 // Chase cameras look along the direction of travel blended with the nose: in a drift the car is seen at an angle, the way drifting looks best.
 // The camera never passes through walls, posts or containers: world.colliders pulls it in along the line from the car (and lifts it a little).
 
 import * as THREE from 'three';
+import { settings } from '../settings.js';
+import { Cockpit } from './cockpit.js';
 
 /**
  * The chase modes (metres, degrees): distance behind the car's centre, height of the eye above the ground (chase: over the roof), the point the
@@ -25,12 +27,13 @@ const MIN_DISTANCE = 1.6;
 /** Speed (m/s) where the speed effects (wider view, shiver) are full. */
 const FAST = 52;
 
-const forward = new THREE.Vector3();
 const local = new THREE.Vector3();
 const bodyMatrix = new THREE.Matrix4();
 const upVector = new THREE.Vector3();
+const headRotation = new THREE.Euler(0, 0, 0, 'YXZ');
+const localRotation = new THREE.Quaternion();
 
-/** The camera rig: update(dt, car) every frame; mode 'chase' | 'near' | 'hood' | 'orbit'. */
+/** The camera rig: update(dt, car) every frame; mode 'chase' | 'near' | 'hood' | 'cockpit' | 'orbit'. */
 export class RunCamera {
     constructor() {
         this.camera = new THREE.PerspectiveCamera(58, 1, 0.3, 1400);
@@ -39,6 +42,11 @@ export class RunCamera {
         this.colliders = null;
         /** The car model the camera follows (optional): its profile sets the heights, its body carries the hood camera. */
         this.model = null;
+        this.cockpit = null;
+        this.motion = 1;
+        this.headTurn = 0;
+        this.headLean = 0;
+        this.headLag = 0;
         this.direction = 0;
         this.directionRate = 0;
         this.lookDirection = 0;
@@ -65,21 +73,45 @@ export class RunCamera {
         this.ready = false;
     }
 
-    /** The car the camera follows (its model: userData.profile gives the roof height, userData.body carries the hood camera). */
-    follow(model) {
+    /** Follow the model's body and reuse its underglow colour along the dash. */
+    follow(model, neon = null, paint = null) {
+        if (model === this.model && neon === this.neon && paint === this.paint) return;
+        this.dispose();
         this.model = model;
+        this.neon = neon;
+        this.paint = paint;
+        this.snap();
+    }
+
+    updateMirrors(renderer, scene) {
+        if (this.mode === 'cockpit' && this.cockpit?.root.visible) {
+            this.cockpit.mirrors.update(renderer, scene, this.time);
+        }
+    }
+
+    dispose() {
+        this.cockpit?.dispose();
+        this.cockpit = null;
+        this.model = null;
     }
 
     /**
      * @param {number} dt
-     * @param {{ x:number, y:number, z:number, yaw:number, vx:number, vz:number, speed?:number, lateralG?:number, rearSlip?:number }} car
+     * @param {{ x:number, y:number, z:number, yaw:number, vx:number, vz:number, speed?:number, lateralG?:number, rearSlip?:number,
+     *            gear?:number|string, rpm?:number, steer?:number, accel?:number, angle?:number, forward?:number, drifting?:boolean }} car
      */
-    update(dt, car) {
+    update(dt, car, prefs = settings.get()) {
         const cam = this.camera;
         const speed = car.speed ?? Math.hypot(car.vx, car.vz);
+        this.motion = Number.isFinite(prefs.cameraMotion) ? THREE.MathUtils.clamp(prefs.cameraMotion, 0, 1) : 1;
+        const inside = this.mode === 'cockpit' && !!this.model?.userData.body;
+        if (inside) this.cockpit ??= new Cockpit(this.model, prefs.quality, this.neon, this.paint);
+        this.cockpit?.show(inside);
         this.time += dt;
         cam.up.set(0, 1, 0);
-        if (this.mode === 'orbit') {
+        if (inside) {
+            this.updateCockpit(dt, car, speed, prefs);
+        } else if (this.mode === 'orbit') {
             this.updateOrbit(dt, car);
         } else if (this.mode === 'hood' && this.model?.userData?.body) {
             this.updateHood(dt, car, speed);
@@ -87,6 +119,38 @@ export class RunCamera {
             this.updateChase(dt, car, speed);
         }
         this.lastSpeed = speed;
+    }
+
+    /** Driver's head relative to the seat. The car follows the road, the eyes follow the slide with a small delay. */
+    updateCockpit(dt, car, speed, prefs) {
+        const cam = this.camera;
+        const cockpit = this.cockpit;
+        cockpit.update(dt, car, speed, prefs);
+        const fov = Number.isFinite(prefs.cockpitFov) ? THREE.MathUtils.clamp(prefs.cockpitFov, 60, 84) : 72;
+        const ease = this.ready ? 1 - Math.exp(-7 * dt) : 1;
+        const slip = (car.angle ?? 0) * Math.PI / 180;
+        const range = Math.min(0.31, cam.aspect * 0.18);
+        const glance = THREE.MathUtils.clamp(slip * 0.43, -range, range) * smooth(((car.forward ?? speed) - 2) / 8);
+        this.headTurn += (glance - this.headTurn) * ease;
+        this.headLean += (THREE.MathUtils.clamp(car.lateralG ?? 0, -1.5, 1.5) - this.headLean) * ease;
+        this.headLag += (THREE.MathUtils.clamp(car.accel ?? 0, -12, 12) - this.headLag) * ease;
+        const turn = this.headTurn * this.motion;
+        const lean = this.headLean * this.motion;
+        const lag = this.headLag * this.motion;
+        // The seating position, pillar and instruments share one local frame. +x is right and -z points through the windscreen.
+        const seat = cockpit.root;
+        seat.updateWorldMatrix(true, false);
+        cam.position.set(lean * 0.016 - turn * 0.041, -Math.abs(lean) * 0.005, lag * 0.0019).applyMatrix4(seat.matrixWorld);
+        this.addShake(cam.position, dt, speed, car, 0.09);
+        cam.quaternion.setFromRotationMatrix(seat.matrixWorld);
+        // Stabilise the horizon against body roll and dive. Narrow fields of view look down a little more to keep the dials in frame.
+        const body = this.model.userData.body;
+        const tilt = 0.116 + (72 - fov) * 0.004;
+        headRotation.set(-tilt + body.rotation.x * (1 - 0.4 * this.motion), turn, body.rotation.z * (1 - 0.35 * this.motion) - lean * 0.01);
+        cam.quaternion.multiply(localRotation.setFromEuler(headRotation));
+        if (!this.ready) this.fov = fov;
+        this.setFov(fov + 2.5 * smooth(speed / FAST) * this.motion, dt);
+        this.ready = true;
     }
 
     updateOrbit(dt, car) {
@@ -109,8 +173,8 @@ export class RunCamera {
         const profile = model.userData.profile ?? {};
         // the body's frame (the model's place and heading, the body's lean): the camera rides with the roll and the pitch
         model.updateMatrix();
-        body.updateMatrix();
-        bodyMatrix.multiplyMatrices(model.matrix, body.matrix);
+        localRotation.identity().slerp(body.quaternion, this.motion);
+        bodyMatrix.compose(body.position, localRotation, body.scale).premultiply(model.matrix);
         // the bonnet at the base of the windscreen (models without these measures: a typical coupé)
         const cowl = profile.cowl ?? 0.92;
         const front = (profile.aFront ?? 0.58) + HOOD.back;
@@ -120,7 +184,7 @@ export class RunCamera {
         this.addShake(cam.position, dt, speed, car, 0.4);
         this.target.copy(local.set(0, cowl - 0.25, front + 24).applyMatrix4(bodyMatrix));
         cam.lookAt(this.target);
-        this.setFov(HOOD.fov + HOOD.speedFov * smooth(speed / FAST), dt);
+        this.setFov(HOOD.fov + HOOD.speedFov * smooth(speed / FAST) * this.motion, dt);
         this.ready = false;
     }
 
@@ -165,7 +229,7 @@ export class RunCamera {
         this.lag += (lagGoal - this.lag) * Math.min(1, dt * 2.5);
         const dx = Math.sin(this.direction);
         const dz = Math.cos(this.direction);
-        let distance = m.distance + m.speedDistance * smooth(speed / FAST) + this.lag;
+        let distance = m.distance + (m.speedDistance * smooth(speed / FAST) + this.lag) * this.motion;
         distance = this.clip(car.x, car.z, -dx, -dz, distance, dt);
         const goal = this.goal.set(car.x - dx * distance, car.y + height + this.rise, car.z - dz * distance);
         if (!this.ready) {
@@ -188,8 +252,8 @@ export class RunCamera {
         // banks a little into a slide (a few degrees at most)
         const bank = Math.max(-0.045, Math.min(0.045, (car.lateralG ?? 0) * 0.03 + slide * 0.025 * smooth((speed - 6) / 12)));
         this.roll += (bank - this.roll) * Math.min(1, dt * 3);
-        cam.rotateZ(this.roll);
-        this.setFov(m.fov + m.speedFov * smooth(speed / FAST), dt);
+        cam.rotateZ(this.roll * this.motion);
+        this.setFov(m.fov + m.speedFov * smooth(speed / FAST) * this.motion, dt);
     }
 
     /**
@@ -239,7 +303,7 @@ export class RunCamera {
         const fast = smooth((speed - 22) / (FAST - 22)) * 0.016;
         const rumble = Math.min(1, Math.max(0, ((car.rearSlip ?? 0) - 3) / 10)) * 0.008;
         const hit = this.shake * this.shake * 0.14;
-        const a = (fast + rumble + hit) * scale;
+        const a = (fast + rumble + hit) * scale * this.motion;
         if (a <= 0) return;
         const t = this.time;
         position.x += a * (Math.sin(t * 37.1) * 0.6 + Math.sin(t * 23.3 + 1.7) * 0.4);
