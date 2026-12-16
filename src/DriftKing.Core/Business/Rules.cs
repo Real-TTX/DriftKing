@@ -136,7 +136,8 @@ public static partial class Looks
 {
     public static readonly IReadOnlyList<string> Bodies = ["coupe", "hatch", "sedan", "fastback", "wide", "muscle"];
 
-    public static readonly IReadOnlyList<string> Decals = ["none", "stripes", "split", "kanji", "sakura", "flames"];
+    public static readonly IReadOnlyList<string> Decals =
+        ["none", "stripes", "split", "kanji", "sakura", "flames", "ember", "voltage", "steel", "tsuru", "koi", "kasumi"];
 
     public static readonly IReadOnlyList<string> Paints =
         ["#f4f2ff", "#16151f", "#ff2e88", "#29e7ff", "#ffb020", "#3ef08a", "#8b5cf6", "#ff4040", "#2f6bff", "#c9ccd6", "#ffe14a", "#ff7a1a"];
@@ -164,6 +165,12 @@ public static partial class Looks
         "kanji" => "Schriftzeichen",
         "sakura" => "Kirschblüten",
         "flames" => "Flammen",
+        "ember" => "Ember",
+        "voltage" => "Voltage",
+        "steel" => "Steel",
+        "tsuru" => "Tsuru",
+        "koi" => "Koi",
+        "kasumi" => "Kasumi",
         _ => decal,
     };
 
@@ -232,6 +239,12 @@ public static class MapCatalog
         var maps = new Dictionary<string, MapGeometry>(StringComparer.Ordinal);
         foreach (var item in document.RootElement.EnumerateArray())
         {
+            // Open worlds have their own objectives and are never timed courses.
+            if (item.TryGetProperty("openWorld", out var openWorld) && openWorld.ValueKind == JsonValueKind.True)
+            {
+                continue;
+            }
+
             var key = item.GetProperty("key").GetString() ?? string.Empty;
             var name = item.TryGetProperty("name", out var n) ? n.GetString() ?? key : key;
             var length = item.TryGetProperty("lengthM", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : DefaultLengthM;

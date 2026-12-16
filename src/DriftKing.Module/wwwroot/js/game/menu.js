@@ -5,12 +5,15 @@ import { api, session, host } from './api.js';
 import { nav } from './nav.js';
 import { settings } from './settings.js';
 import { audio } from './audio.js';
+import { gearLimit } from './car/physics.js';
 import { MAPS, MODES, formatMoney, formatPoints, formatTime } from './catalog.js';
-import { html, raw, esc, $, $$, icon, toast, busy, modal, medal, confirmBox } from './ui.js';
-import { playScreens } from './menu-play.js';
+import { html, raw, esc, $, $$, icon, toast, busy, modal, medal, confirmBox, copyInvite } from './ui.js';
+import { tokyoScreen } from './menu-tokyo.js';
+import { playScreens, invitationUrl } from './menu-play.js';
 import { garageScreen } from './menu-garage.js';
 import { createBackdrop } from './scenes/backdrop.js';
 import { createGarageScene } from './scenes/garage.js';
+import { mountSetup, presetName } from './menu-setup.js';
 import { showCredits } from './credits.js';
 
 const root = () => document.getElementById('dk-menu');
@@ -27,7 +30,9 @@ async function useScene(kind) {
     current = { kind, scene: null };
     if (!stage || !kind) return null;
     try {
-        const scene = kind === 'garage' ? await createGarageScene(stage) : await createBackdrop(stage, { map: pickBackdropMap() });
+        const map = pickBackdropMap();
+        const scene = kind === 'garage' ? await createGarageScene(stage) :
+            await createBackdrop(stage, { map, timeOfDay: ['harbor', 'bay'].includes(map) ? 'dusk' : 'night' });
         if (current.kind !== kind) {
             scene.dispose();
             return null;
@@ -41,7 +46,7 @@ async function useScene(kind) {
 }
 
 function pickBackdropMap() {
-    const keys = Object.keys(MAPS);
+    const keys = Object.keys(MAPS).filter(k => !MAPS[k].openWorld);
     return keys[Math.floor(Date.now() / 60000) % keys.length];
 }
 
@@ -74,24 +79,34 @@ function renderTop() {
 // ---------------------------------------------------------------- screens
 
 async function show(name, params = {}) {
+    if (screen?.mayLeave && !(await screen.mayLeave())) return;
     screen?.leave?.();
     screen = null;
     document.getElementById('dk-overlay').hidden = true;
     const el = root();
     el.hidden = false;
+    el.scrollTop = 0;
     document.body.dataset.screen = name;
     renderTop();
     if (!session.signedIn && name !== 'auth' && name !== 'servers') name = 'auth';
-    const all = { home, auth, profile, settings: settingsScreen, servers, garage: garageScreen, ...playScreens };
+    const all = { home, tokyo: tokyoScreen, auth, profile, settings: settingsScreen, servers, garage: garageScreen, ...playScreens };
     const render = all[name] ?? home;
-    await nav.scene(name === 'garage' ? 'garage' : 'backdrop');
+    const nextScene = name === 'garage' ? 'garage' : 'backdrop';
+    const switching = current.kind !== nextScene;
+    el.inert = top().inert = true;
+    if (switching) el.setAttribute('aria-busy', 'true');
     try {
+        await nav.scene(nextScene);
+        if (el.hidden) return;
         screen = (await render(el, params)) ?? null;
     } catch (error) {
         console.error(error);
         el.innerHTML = html`<section class="screen"><div class="panel"><h2 class="title">Das hat nicht geklappt</h2><p>${error.message}</p>
             <button class="btn" data-go="home">Zum Menü</button></div></section>`;
         $('[data-go]', el)?.addEventListener('click', () => show('home'));
+    } finally {
+        el.inert = top().inert = false;
+        el.removeAttribute('aria-busy');
     }
 }
 
@@ -119,22 +134,24 @@ async function home(el) {
     const s = data.stats;
     el.innerHTML = html`<section class="screen screen--home">
         <nav class="home-menu" aria-label="Hauptmenü">
-            <button class="home-btn home-btn--hero" data-go="solo">${raw(icon('play'))}<span><b>Fahren</b><small>Freies Fahren, Drift-Wertung, Rennen gegen Bots</small></span></button>
+            <button class="home-btn home-btn--hero" data-go="solo">${raw(icon('play'))}<span><b>Fahren</b><small>Freies Fahren · Drift-Wertung · Rennen</small></span></button>
+            <button class="home-btn home-city" data-go="tokyo">${raw(icon('route'))}<span><b>Tokio bei Nacht</b><small>Open World · Online · Story</small></span></button>
+            <button class="home-btn" data-go="garage">${raw(icon('wrench'))}<span><b>Garage</b><small>Autos, Umbauten und Lack</small></span></button>
+            <button class="home-btn" data-go="settings">${raw(icon('drift'))}<span><b>Drift-Setup</b><small>${presetName()} · ${settings.get().transmission === 'auto' ? 'Automatik' : 'Manuell'}</small></span></button>
             <button class="home-btn" data-go="competitions">${raw(icon('trophy'))}<span><b>Wettbewerbe</b><small>Medaillen und Preisgeld</small></span></button>
             <button class="home-btn" data-go="online">${raw(icon('users'))}<span><b>Online</b><small>${session.mode === 'online' ? 'Räume mit Freunden' : 'braucht einen Server'}</small></span></button>
-            <button class="home-btn" data-go="garage">${raw(icon('car'))}<span><b>Garage</b><small>Autos, Tuning, Lack</small></span></button>
             <button class="home-btn" data-go="profile">${raw(icon('user'))}<span><b>Profil</b><small>Rangliste und Verlauf</small></span></button>
         </nav>
         <aside class="home-side">
             ${data.announcement ? raw(html`<div class="panel panel--news"><h3>Ansage</h3><p>${data.announcement}</p></div>`) : ''}
-            <div class="panel home-car" data-go="garage" data-action>
+            <button class="panel home-car" data-go="garage" data-action>
                 <span class="kicker">Dein Auto</span>
                 <h2>${car.name}</h2>
                 <div class="home-car-specs">
-                    <span><b>${car.spec.powerKw}</b> kW</span><span><b>${car.spec.topSpeedKmh}</b> km/h</span><span><b>${Math.round(car.spec.steerLockDeg)}°</b> Einschlag</span>
+                    <span><b>${car.spec.powerKw}</b> kW</span><span><b>${Math.round(gearLimit(car.spec.topSpeedKmh, car.fitment?.shorterDrive))}</b> km/h</span><span><b>${Math.round(car.spec.steerLockDeg)}°</b> Einschlag</span>
                     <span><b>${car.drive === 'AWD' ? 'Allrad' : 'Heck'}</b></span>
                 </div>
-            </div>
+            </button>
             <div class="panel home-stats">
                 <div><b>${formatPoints(s.bestScore)}</b><span>Bester Lauf</span></div>
                 <div><b>${formatPoints(s.bestCombo)}</b><span>Beste Kette</span></div>
@@ -351,49 +368,18 @@ async function profile(el, params) {
 
 // ---------------------------------------------------------------- settings
 
-async function settingsScreen(el) {
-    const s = settings.get();
-    el.innerHTML = frame('Einstellungen', 'Gelten für dieses Gerät.');
+async function settingsScreen(el, params) {
+    el.innerHTML = frame('Einstellungen', 'Änderungen werden auf diesem Gerät gespeichert.', params.back ?? 'home');
     wireBack(el);
     const body = $('.screen-body', el);
-    const select = (name, label, options) => raw(html`<label>${label}<select name="${name}">${Object.entries(options).map(([v, t]) => raw(html`<option value="${v}" ${String(s[name]) === v ? 'selected' : ''}>${t}</option>`))}</select></label>`);
-    const range = (name, label, value) => raw(html`<label>${label}<input type="range" name="${name}" min="0" max="1" step="0.05" value="${value}" /></label>`);
-    body.innerHTML = html`<div class="grid-2">
-        <form class="panel form" data-settings>
-            <span class="kicker">Ton</span>
-            ${range('volume', 'Lautstärke', s.volume)}
-            ${range('music', 'Musik', s.music)}
-            <span class="kicker">Bild</span>
-            ${select('quality', 'Grafik', { low: 'Niedrig (schnell)', medium: 'Mittel', high: 'Hoch' })}
-            ${select('camera', 'Kamera', { chase: 'Verfolger', near: 'Nah', hood: 'Motorhaube' })}
-            ${select('unit', 'Tempo in', { kmh: 'km/h', mph: 'mph' })}
-            ${select('minimap', 'Minikarte', { true: 'An', false: 'Aus' })}
-            <span class="kicker">Fahren</span>
-            ${select('transmission', 'Getriebe', { auto: 'Automatik', manual: 'Manuell (Q/E)' })}
-            ${range('assist', 'Gegenlenk-Hilfe', s.assist)}
-        </form>
-        <div class="panel">
-            <span class="kicker">Steuerung</span>
-            <dl class="keys">
-                <dt>W / ↑</dt><dd>Gas</dd><dt>S / ↓</dt><dd>Bremse / Rückwärts</dd><dt>A D / ← →</dt><dd>Lenken</dd><dt>Leertaste</dt><dd>Handbremse – Drift einleiten</dd>
-                <dt>Q / E</dt><dd>Schalten (manuell)</dd><dt>C</dt><dd>Kamera</dd><dt>R</dt><dd>Zurück auf die Strecke</dd><dt>Esc</dt><dd>Pause</dd>
-                <dt>Gamepad</dt><dd>RT Gas · LT Bremse · Stick lenken · A Handbremse · LB/RB schalten · Y Kamera</dd>
-            </dl>
-            <span class="kicker">Konto</span>
-            <p class="hint">${session.mode === 'offline' ? 'Offline – dein Fortschritt bleibt auf diesem Gerät.' : `Angemeldet als ${session.player?.displayName ?? '–'}${session.serverName ? ` auf ${session.serverName}` : ''}.`}</p>
-            <div class="row">
-                ${host.isApp ? raw('<button class="btn" data-servers>Server</button>') : ''}
-                ${session.mode === 'online' ? raw('<button class="btn btn--ghost" data-logout>Abmelden</button>') : ''}
-                <button class="btn btn--ghost" data-credits>Credits</button>
-            </div>
-            <p class="version">DriftKing ${session.version || ''}</p>
-        </div></div>`;
-    $('[data-settings]', body).addEventListener('input', e => {
-        const t = e.target;
-        const value = t.type === 'range' ? Number(t.value) : t.value === 'true' ? true : t.value === 'false' ? false : t.value;
-        settings.set({ [t.name]: value });
-        if (t.name === 'music') audio.music(Number(t.value) > 0);
-    });
+    body.innerHTML = html`<div class="panel setup" data-settings></div>
+        <div class="setup-footer"><span>${session.mode === 'offline' ? 'Offline · Fortschritt auf diesem Gerät' :
+            `${session.player?.displayName ?? '–'} · ${session.serverName ?? 'Online'}`} · DriftKing ${session.version || ''}</span>
+            ${host.isApp ? raw('<button class="btn btn--small" data-servers>Server</button>') : ''}
+            ${session.mode === 'online' ? raw('<button class="btn btn--small" data-logout>Abmelden</button>') : ''}
+            <button class="btn btn--small" data-credits>Credits</button>
+        </div>`;
+    mountSetup($('[data-settings]', body), { initial: params.pane });
     $('[data-servers]', body)?.addEventListener('click', () => show('servers'));
     $('[data-credits]', body)?.addEventListener('click', () => showCredits());
     $('[data-logout]', body)?.addEventListener('click', async e => {
@@ -408,26 +394,90 @@ async function settingsScreen(el) {
 // ---------------------------------------------------------------- the overlays of a run
 
 /** The pause menu. online: the run keeps going. Returns a function that closes it. */
-export function showPause({ mode, online, onResume, onQuit }) {
+export function showPause({ mode, online, city, openMap, onResume, onQuit }) {
     const layer = document.getElementById('dk-overlay');
-    const quitLabel = online ? 'Raum verlassen' : mode === 'freeride' ? 'Beenden & werten' : 'Aufgeben';
+    const quitLabel = city ? 'Zur Tokio-Auswahl' : online ? 'Raum verlassen' : mode === 'freeride' ? 'Beenden & werten' : 'Aufgeben';
     layer.innerHTML = html`<div class="panel pause-box" role="dialog" aria-modal="true">
         <h2 class="title">Pause</h2>
+        ${city ? raw(html`<p class="hint">${city.summary()}</p>`) : ''}
         ${online ? raw('<p class="hint">Online läuft die Uhr weiter.</p>') : ''}
         <div class="col">
             <button class="btn btn--go" data-resume>Weiter</button>
+            ${city?.online ? raw(html`<div class="city-share">
+                <button class="btn" data-city-copy>Code <b>${city.code}</b> kopieren</button>
+                <button class="btn" data-city-link title="Einladungslink kopieren" aria-label="Einladungslink kopieren">${raw(icon('link'))}</button>
+            </div>`) : ''}
+            ${city?.online && !city.canCancel() ? raw('<button class="btn" data-regroup>Zum Treffpunkt in Shibuya</button>') : ''}
+            ${city?.canCancel?.() ? raw('<button class="btn" data-give-up>Duell aufgeben</button>') : ''}
+            ${city && !city.story ? raw('<button class="btn" data-route>Naviziel wechseln</button>') : ''}
+            <button class="btn" data-pause-setup>Drift-Setup & Optionen</button>
             <label class="pause-volume">Lautstärke<input type="range" min="0" max="1" step="0.05" value="${settings.get().volume}" /></label>
             <button class="btn btn--danger" data-quit>${quitLabel}</button>
-        </div></div>`;
+        </div></div>
+        <div class="panel city-atlas" hidden role="dialog" aria-modal="true" aria-label="Stadtplan"></div>
+        <div class="panel pause-options" role="dialog" aria-modal="true" aria-label="Optionen" hidden>
+            <div class="setup" data-settings></div>
+            <div class="row row--end"><button class="btn" data-return>Zurück</button><button class="btn btn--go" data-continue>Weiterfahren</button></div>
+        </div>`;
     layer.hidden = false;
+    const options = $('.pause-options', layer);
+    const main = $('.pause-box', layer);
+    const back = () => {
+        main.hidden = false;
+        options.hidden = true;
+        $('input', main).value = settings.get().volume;
+        $('[data-pause-setup]', layer).focus();
+    };
+    $('[data-city-copy]', layer)?.addEventListener('click', () => copyInvite(city.code, 'Raumcode'));
+    $('[data-city-link]', layer)?.addEventListener('click', () => copyInvite(invitationUrl(city.code), 'Einladungslink'));
+    $('[data-regroup]', layer)?.addEventListener('click', () => {
+        if (!city.regroup()) return toast('Während eines Duells ist der Treffpunkt gesperrt.');
+        close();
+        onResume();
+    });
+    $('[data-give-up]', layer)?.addEventListener('click', () => { city.cancel(); close(); onResume(); });
+    const route = $('[data-route]', layer);
+    if (route && city?.canCancel?.()) route.hidden = true;
+    const atlas = $('.city-atlas',layer);
+    const hideMap = () => { atlas.hidden=true; main.hidden=false; route?.focus(); };
+    if (route) {
+        route.textContent = `Stadtplan · ${city.destination()==='Aus'?'M':city.destination()}`;
+        route.onclick = () => {
+            main.hidden=true;
+            atlas.hidden=false;
+            city.showMap(atlas,()=>{ close(); onResume(); },hideMap);
+            $('[data-close-map]',atlas).focus();
+        };
+    }
+    $('[data-pause-setup]', layer).onclick = () => {
+        main.hidden = true;
+        options.hidden = false;
+        mountSetup($('[data-settings]', layer), { paused: true });
+        $('[data-pane-id]', layer).focus();
+    };
+    $('[data-return]', layer).onclick = back;
+    $('[data-continue]', layer).onclick = () => { close(); onResume(); };
     const close = () => {
         layer.hidden = true;
         layer.innerHTML = '';
         removeEventListener('keydown', onKey, true);
     };
     const onKey = e => {
+        const dialog = $('.modal');
+        if (dialog) {
+            e.stopPropagation();
+            if (e.key === 'Escape') $('[data-close]', dialog)?.click();
+            return;
+        }
+        if (e.code==='KeyM' && !e.repeat && route && !route.hidden && options.hidden) {
+            e.stopPropagation();
+            if (atlas.hidden) route.click(); else { close(); onResume(); }
+            return;
+        }
         if (e.key === 'Escape') {
             e.stopPropagation();
+            if (!atlas.hidden) return hideMap();
+            if (!options.hidden) return back();
             close();
             onResume();
         }
@@ -442,7 +492,8 @@ export function showPause({ mode, online, onResume, onQuit }) {
         onQuit();
     });
     $('input[type=range]', layer).addEventListener('input', e => settings.set({ volume: Number(e.target.value) }));
-    $('[data-resume]', layer).focus();
+    if(openMap && route && !route.hidden) route.click();
+    else $('[data-resume]', layer).focus();
     return close;
 }
 
@@ -488,6 +539,22 @@ export const menu = {
         stage = theStage;
         nav.show = show;
         nav.scene = useScene;
+        addEventListener('keydown', e => {
+            if (e.defaultPrevented || root().hidden || root().inert || !document.getElementById('dk-overlay').hidden) return;
+            const dialog = $('.modal');
+            if (dialog) {
+                if (e.key === 'Escape') $('[data-no], [data-close]', dialog)?.click();
+                return;
+            }
+            if (e.key === 'Escape' && !e.repeat && !e.target.matches('input, textarea, select')) {
+                $('[data-back]', root())?.click();
+            }
+            if (!['ArrowDown', 'ArrowUp'].includes(e.key) || !$('.home-menu', root())) return;
+            const buttons = $$('.home-menu button', root());
+            const i = buttons.indexOf(document.activeElement);
+            e.preventDefault();
+            buttons[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
+        });
     },
     show,
     hide() {

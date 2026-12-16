@@ -17,7 +17,7 @@ public static class Api
 
     public sealed record UpgradeRequest(string? Part);
 
-    public sealed record LookRequest(string? Paint, string? Rims, string? Neon, string? Decal, int? Number);
+    public sealed record LookRequest(string? Paint, string? Rims, string? Neon, string? Decal, int? Number, Fitment? Fitment = null);
 
     public sealed record SelectRequest(long Id);
 
@@ -65,7 +65,7 @@ public static class Api
             return Results.Ok(await GarageLogic.UpgradeAsync(db, await Players.RequireAsync(http, db), id, part));
         });
         api.MapPut("/garage/{id:long}/look", async (long id, LookRequest body, HttpContext http, AppDbContext db) =>
-            Results.Ok(await GarageLogic.SetLookAsync(db, await Players.RequireAsync(http, db), id, body.Paint, body.Rims, body.Neon, body.Decal, body.Number)));
+            Results.Ok(await GarageLogic.SetLookAsync(db, await Players.RequireAsync(http, db), id, body.Paint, body.Rims, body.Neon, body.Decal, body.Number, body.Fitment)));
         api.MapPut("/garage/select", async (SelectRequest body, HttpContext http, AppDbContext db) =>
             Results.Ok(await GarageLogic.SelectAsync(db, await Players.RequireAsync(http, db), body.Id)));
 

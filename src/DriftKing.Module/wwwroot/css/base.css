@@ -121,6 +121,13 @@ select {
     backdrop-filter: blur(3px);
 }
 
+.loader {
+    text-align: center;
+    display: grid;
+    gap: 12px;
+}
+.loader small { color: #ddd9f7; letter-spacing: .03em; }
+
 .loader span {
     font-family: var(--dk-display);
     font-size: 34px;

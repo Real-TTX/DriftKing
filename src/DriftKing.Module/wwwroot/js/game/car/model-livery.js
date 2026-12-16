@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { drawGlyph, rng } from '../render/kit.js';
+import { drawWrap, LIVERIES } from './liveries.js';
 
 /** The atlas in body coordinates: u0..u1 along z (m), t0..t1 around the body (m); plates live above PLATE_T. */
 export const ATLAS = Object.freeze({ u0: -2.55, u1: 2.55, t0: -1.75, t1: 2.15 });
@@ -31,6 +32,34 @@ export function atlasV(t) {
     return (t - ATLAS.t0) / (ATLAS.t1 - ATLAS.t0);
 }
 
+// GLB paint panels have no UVs. Project the top along x and the doors along y, blending only at the
+// shoulders outside the printed area. Both LODs are quantized independently, so first return to metres.
+const modelSideT = y => Math.min(GIRTH_LIMIT, 1.86 - y);
+
+export function projectPaintUv(geometry, matrix, width) {
+    const positions = geometry.attributes.position;
+    const uv = new THREE.BufferAttribute(new Float32Array(2 * positions.count), 2);
+    const p = new THREE.Vector3();
+    for (let i = 0; i < positions.count; i++) {
+        p.fromBufferAttribute(positions, i).applyMatrix4(matrix);
+        const x = Math.abs(p.x);
+        const blend = THREE.MathUtils.smoothstep(x / width, 0.3, 0.41);
+        const girth = Math.sign(p.x) * THREE.MathUtils.lerp(x, modelSideT(p.y), blend);
+        uv.setXY(i, atlasU(p.z), atlasV(girth));
+    }
+    geometry.setAttribute('uv', uv);
+}
+
+/** Place the design between the wheel arches with a circular, legible number on either side. */
+export function modelLivery(view, entry, quality) {
+    const half = entry.wheelbase / 2 - entry.wheelRadius - 0.09;
+    const centre = 0.39 * entry.height;
+    const halfHeight = half * 160 / 512;
+    const door = { z0: -half, z1: half, y0: centre - halfHeight, y1: centre + halfHeight };
+    const bonnet = { z0: entry.wheelbase * 0.25 };
+    return liveryTexture(view, { livery: { door, bonnet, sideT: modelSideT, projected: true } }, quality);
+}
+
 /**
  * Paints the livery texture of a car.
  * @param {object} view the CarView (paint, decal, number)
@@ -39,7 +68,8 @@ export function atlasV(t) {
  * @returns {THREE.CanvasTexture} owned by the car (dispose it with the car)
  */
 export function liveryTexture(view, design, quality) {
-    const width = ATLAS_WIDTH[quality] ?? ATLAS_WIDTH.medium;
+    const wrap = Object.hasOwn(LIVERIES, view.decal);
+    const width = (ATLAS_WIDTH[quality] ?? ATLAS_WIDTH.medium) + (wrap && quality !== 'low' ? 256 : 0);
     const scale = width / (ATLAS.u1 - ATLAS.u0);
     const height = Math.round((ATLAS.t1 - ATLAS.t0) * scale);
     const canvas = document.createElement('canvas');
@@ -60,26 +90,8 @@ export function liveryTexture(view, design, quality) {
     // atlas metres → canvas pixels (canvas y runs down from t1: the texture is flipped on upload)
     const px = (u, t) => [(u - ATLAS.u0) * scale, (ATLAS.t1 - t) * scale];
 
-    // the door art on both sides, drawn in the old 512 × 160 door space (x from the door's front end to the rear, y down)
-    const door = layout.door;
-    const doorLength = door.z1 - door.z0;
-    const doorHeight = door.y1 - door.y0;
-    const options = { decal, number, ink, accent, paint: paintHex, seed: (view.number ?? 7) + 3 };
-    for (const side of [1, -1]) {
-        c.save();
-        const tTop = side * layout.sideT(door.y1);
-        if (side > 0) {
-            // left side (+x): the viewer sees the front on the left; u runs to the rear, t grows downwards → both canvas axes flip (a rotation)
-            const [x0, y0] = px(door.z1, tTop);
-            c.setTransform(-scale * doorLength / 512, 0, 0, -scale * doorHeight / 160, x0, y0);
-        } else {
-            // right side (−x): the viewer sees the front on the right; image x runs from the rear end forwards, t falls downwards
-            const [x0, y0] = px(door.z0, tTop);
-            c.setTransform(scale * doorLength / 512, 0, 0, scale * doorHeight / 160, x0, y0);
-        }
-        drawDoor(c, 512, 160, { ...options, front: side > 0 ? 'left' : 'right' });
-        c.restore();
-    }
+    if (wrap) drawWrap(c, layout, px, scale, decal, number);
+    else drawDoorPanels(c, layout, px, scale, { decal, number, ink, accent, paint: paintHex, seed: (view.number ?? 7) + 3 });
 
     // stripes over bonnet, roof and boot (the girth around the top centre line), down the front and rear faces too
     if (decal === 'stripes') {
@@ -104,15 +116,40 @@ export function liveryTexture(view, design, quality) {
         c.globalAlpha = 1;
     }
 
-    drawOcclusion(c, px, scale, layout, width);
-    drawPanelGaps(c, px, scale, layout);
-    drawPlate(c, px, scale, number);
+    // The real cars already have panel gaps, wheel arches and plates in their geometry.
+    if (!layout.projected) {
+        drawOcclusion(c, px, scale, layout, width);
+        drawPanelGaps(c, px, scale, layout);
+        drawPlate(c, px, scale, number);
+    }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = quality === 'low' ? 2 : 8;
     texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
     return texture;
+}
+
+function drawDoorPanels(c, layout, px, scale, options) {
+    // the door art on both sides, drawn in the old 512 × 160 door space (x from the door's front end to the rear, y down)
+    const door = layout.door;
+    const doorLength = door.z1 - door.z0;
+    const doorHeight = door.y1 - door.y0;
+    for (const side of [1, -1]) {
+        c.save();
+        const tTop = side * layout.sideT(door.y1);
+        if (side > 0) {
+            // left side (+x): the viewer sees the front on the left; u runs to the rear, t grows downwards → both canvas axes flip (a rotation)
+            const [x0, y0] = px(door.z1, tTop);
+            c.setTransform(-scale * doorLength / 512, 0, 0, -scale * doorHeight / 160, x0, y0);
+        } else {
+            // right side (−x): the viewer sees the front on the right; image x runs from the rear end forwards, t falls downwards
+            const [x0, y0] = px(door.z0, tTop);
+            c.setTransform(scale * doorLength / 512, 0, 0, scale * doorHeight / 160, x0, y0);
+        }
+        drawDoor(c, 512, 160, { ...options, front: side > 0 ? 'left' : 'right' });
+        c.restore();
+    }
 }
 
 /** Baked ambient occlusion: the paint darkens towards the sills (the road and the underside see little sky) and around the wheel arches. */
@@ -221,6 +258,7 @@ function drawPlate(c, px, scale, number) {
 
 /** The door art; front: the end of the canvas at the car's front ('left' or 'right'). The decal is mirrored with it, the number never. */
 function drawDoor(c, w, h, { decal, number, ink, accent, paint, seed, front }) {
+    if (decal === 'none') return;
     const random = rng(seed);
     c.save();
     if (front === 'right') {
@@ -272,7 +310,7 @@ function drawDoor(c, w, h, { decal, number, ink, accent, paint, seed, front }) {
     }
     c.restore();
     // the roundel with the number (front part of the door)
-    const x = front === 'right' ? w - 92 : 92;
+    const x = front === 'right' ? w - 122 : 122;
     const y = h * 0.47;
     c.fillStyle = '#f4f2ff';
     c.beginPath();

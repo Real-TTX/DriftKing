@@ -7,7 +7,7 @@ Guidance for working in this repository. Keep it in sync with the code.
 A 3D night street-drift game in the browser, in the spirit of Japanese drift culture (touge, parking decks, harbour, neon city) – **real cars and brands
 are allowed (the owner holds the licences); maps, art and names otherwise are our own; never copy a film, a game, an anime or their characters, cars or
 liveries (no replicas)**. 3D models of real cars only with a licence that allows it (CC-BY/CC0), credited in the game (`data/car-credits.json`, the GLB pipeline). Realistic night look on medium/high (PBR materials, reflections, bloom, real lights, detailed cars and maps – docs/RENDERING.md); low quality stays as cheap as the old low-poly look.
-Modes free ride / score attack / race, four maps (`pass`, `deck`, `harbor`, `city`), a garage (fourteen real cars, tuning, paint, neon, decals), competitions
+Solo and multiplayer Tokyo free roam with races, drift duels, traffic and eight tuners, a local six-chapter story, free ride / score attack / race on seven circuits (`pass`, `deck`, `harbor`, `city`, `airfield`, `bay`, `shrine`), a garage (fourteen real cars, tuning, paint, neon, decals), competitions
 with medals (admin-managed), bots, online rooms, a rich HUD (speed, rpm/gear, drift angle, pedal positions, steering, chain/multiplier, minimap).
 
 DriftKing is a **plugin of MatGame** (`../MatGame`: portal, accounts/guests, device sign-in, `/Admin`, discovery for the apps; read `../MatGame/CLAUDE.md`).
@@ -31,6 +31,7 @@ Stack: .NET 10, Razor class library, SignalR, EF Core + PostgreSQL 17 (MatGame's
 - Migrations: `dotnet tool restore`, `dotnet ef migrations add <Name> --project src/DriftKing.Module --output-dir Data/Migrations` (design-time factory: the own
   local Postgres 2780, `DRIFTKING_DESIGN_DB` overrides it). The plugin migrates its schema at start and seeds missing content (`SeedLogic`).
 - Map lengths: `node scripts/maps-length.mjs` writes `lengthM` into `wwwroot/data/maps.json` (the server embeds the file for the plausibility checks).
+- Run `node --test tests/*.test.mjs` with Node 24 for physics, map geometry and bot laps.
 - JS check: `node --check --input-type=module < file.js` for every module under `wwwroot/js`.
 - The MatGame JS SDK in `wwwroot/js/matgame` is a **copy**: change `../MatGame/sdk/js`, then `node ../MatGame/tools/sdk-copy.js src/DriftKing.Module/wwwroot/js/matgame`.
 - Logo: `node scripts/logo.js` (all SVG levels: mark, favicon, maskable, mono, logo, logo-dark, hero), `./scripts/icons.ps1` (PNG icons, cover, `driftking.ico`).
@@ -60,14 +61,16 @@ src/DriftKing.Module    DriftKingModule (IGameModule), Data/AppDbContext + Migra
                         RunLogic, SettingLogic + SeedLogic, Game/ DriftHub (+ HubErrors), RoomRegistry + GameTicker, Web/ Api, PlayerApp, Players, AppInfo, AdminAssets,
                         Pages/Admin/DriftKing (Übersicht, Fahrer, Läufe, Autos, Strecken, Wettbewerbe, Einstellungen)
 src/DriftKing.Module/wwwroot
-  data/maps.json        the four courses (control points, width, lengthM, defaultLaps) – shared with the server
+  data/maps.json        seven courses and one open world (tokyo, openWorld=true, omitted by MapCatalog, online via RoomSetup.City)
+  data/tokyo-duels.json four shared city routes (also embedded in Core for server gate validation)
+  data/tokyo-sprints.json four outdoor PvP sprints, rebuild from tokyo-roads.js with node scripts/tokyo-sprints.mjs
   js/game               main (entry), api (SDK glue), net (a run ↔ the room), nav, menu (shell, home, sign-in, profile, settings, pause, results),
-                        menu-play (solo, competitions, online rooms), menu-garage, ui, settings, catalog (fixed words, CARS + specOf mirrors),
+                        menu-play (solo, competitions, online rooms), menu-tokyo (open world, local loans, album), menu-garage, menu-setup (settings and pause), ui, settings, catalog (fixed words, CARS + specOf mirrors),
                         render/ stage (renderer, frame loop, tone mapping per quality), post (HDR chain: MSAA, bloom, finish pass), device (the renderer
                         for GPU work outside a frame), environment (PMREM reflection maps night/dusk/garage), textures (procedural PBR texture recipes),
                         materials (the material factory per quality), lights (LightRig: fixed pool of real lights, presets), kit (merging, glows, pools,
                         UVs in metres, shared/disposal), world/ (env: sky, fog, fill light; world: build + ctx; course, road, props, maps/*),
-                        car/ (models, model-glb: the real GLB cars, physics, bot), credits, run/ (run, drift scoring, camera), fx/, hud, input, audio, scenes/ (menu backdrop, garage turntable)
+                        car/ (models, model-glb: real GLB cars, physics, handling, fitment, bot), credits, run/ (run, drift scoring, camera, cockpit, city-drive, city-story), fx/, hud, input, audio, scenes/ (menu backdrop, garage turntable)
   models/cars           the real car models (<key>.glb, built by tools/cars from CC BY Sketchfab models; data/car-models.json + car-credits.json)
   lib/three             three.js r187 (three.module.js + three.core.js) and addons/ (postprocessing, shaders, environments, utils, geometries, objects)
   dev/                  previews (drive, garage, maps, materials: the look development board)
@@ -85,7 +88,8 @@ docs/RENDERING.md       the rendering contract: quality tiers, post, reflections
 - `CarSpec` (`Tuning.SpecOf`) is the only source of the car numbers; `js/game/catalog.js specOf` mirrors it (a test holds both to the same numbers).
 - Scoring (js/game/run/drift.js): drifting at ≥ 12° and ≥ 30 km/h, rate = km/h × (0.5 + angle/45) × chain multiplier (≤ 5), ×1.25 near a wall, ×1.5 tandem,
   capped at 7 500 points/s; the server cuts above `MaxPointsPerSecond` × seconds (setting, default 8 000).
-- Map keys (`pass`, `deck`, `harbor`, `city`) and body keys (`coupe`, `hatch`, `sedan`, `fastback`, `wide`, `muscle`) are contracts (DB, catalog.js, the 3D code): never rename one.
+- Handling preferences in `car/handling.js` are per device. `GarageCar.Fitment` is per car (JSONB and offline profile), part of `CarView`. Physics uses the fitment with the spec, and `car/fitment.js` puts the parts on both kinds of model.
+- Map keys (`pass`, `deck`, `harbor`, `city`, `airfield`, `bay`, `shrine`) and body keys (`coupe`, `hatch`, `sedan`, `fastback`, `wide`, `muscle`) are contracts (DB, catalog.js, the 3D code): never rename one.
 - Car keys are contracts too and the key of the 3D model (`CarView.key`; a car without a model of its own falls back to its body): `kaze` S13 (starter), `hotaru` AE86,
   `ronin` JZX100, `kitsune` FD3S, `yurei` S15, `raijin` R34 (AWD), `oni` Mustang GT, `tora` Supra A80, `s14a` 200SX S14a, `g81` M3 Touring (AWD), `e46` M3 E46,
   `z33` 350Z, `gr86` GR86, `f21` M140i F21. `SeedContent.Cars` keeps its order (the offline game numbers the cars by their place): new cars go to the end, the menus sort

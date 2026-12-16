@@ -23,7 +23,7 @@ public sealed class DriftKingModule : IGameModule
     public static readonly GameInfo Information = new(
         Id,
         "DriftKing",
-        "Nacht-Drift auf Bergpass, Parkdeck, Hafen und im Neon-Viertel: eigene Autos, Tuning, Wettbewerbe – gegen Bots oder Freunde.",
+        "Gemeinsam durch Tokio driften. Private Fahrten mit Raumcode, spontane Duelle, Tuning und sieben Rennstrecken.",
         AppInfo.Version,
         Protocol,
         MinClient: null,

@@ -33,9 +33,9 @@ async function start() {
         listen();
         menu.refreshTop();
     });
-    document.getElementById('dk-boot')?.remove();
     const code = menu.invitation();
     await menu.show(session.signedIn ? (code ? 'online' : 'home') : 'auth', { code });
+    document.getElementById('dk-boot')?.remove();
 }
 
 /** The hub messages outside a run (registered again when the connection changes). */
@@ -58,17 +58,22 @@ async function run(room) {
     active?.dispose();
     active = null;
     menu.hide();
-    document.getElementById('dk-loading').hidden = false;
+    const loading = document.getElementById('dk-loading');
+    loading.querySelector('span').textContent = room.map.name;
+    loading.querySelector('small').textContent = `${room.seats.length} ${room.seats.length === 1 ? 'Auto' : 'Autos'} · Strecke und Modelle werden geladen …`;
+    loading.hidden = false;
     const levelBefore = session.player?.level ?? null;
     let closePause = null;
     try {
         active = await launchRun(stage, room, {
-            pause: () => {
+            pause: (openMap = false) => {
                 if (closePause) return;
                 active?.setPaused(true);
                 closePause = showPause({
+                    openMap,
                     mode: room.mode,
                     online: !room.isSolo,
+                    city: active?.city,
                     onResume: () => {
                         closePause = null;
                         active?.setPaused(false);
@@ -88,6 +93,8 @@ async function run(room) {
                 showResults(results, { mySeat: active?.mySeat, levelBefore, onAgain: again, onMenu: () => backToMenu(room) });
             },
             closed: reason => {
+                closePause?.();
+                closePause = null;
                 toast(reason, 'bad', 5000);
                 backToMenu(room);
             },
@@ -96,7 +103,7 @@ async function run(room) {
     } catch (error) {
         console.error(error);
         toast(`Der Lauf ließ sich nicht laden: ${error.message}`, 'bad', 6000);
-        await api.invoke('LeaveRoom').catch(() => {});
+        if (!room.city) await api.invoke('LeaveRoom').catch(() => {});
         backToMenu(room);
     } finally {
         starting = null;
@@ -106,6 +113,7 @@ async function run(room) {
 
 /** Quitting from the pause menu: alone the run is scored as it is, online the room is left. */
 function quit(room) {
+    if (room.city) return backToMenu(room);
     if (room.isSolo) {
         active?.finishNow();
         return;
@@ -134,8 +142,9 @@ function end() {
 async function backToMenu(room) {
     end();
     nav.room = null;
+    if (room.city) return menu.show('tokyo');
     await api.refreshSession().catch(() => {});
-    menu.show(room.isSolo ? (room.competitionId ? 'competitions' : 'solo') : 'online');
+    menu.show(room.map.key === 'tokyo' ? 'tokyo' : room.isSolo ? (room.competitionId ? 'competitions' : 'solo') : 'online');
 }
 
 start();

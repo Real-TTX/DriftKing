@@ -111,6 +111,12 @@ public static class SeedContent
             "Container, Kräne, Natriumlicht: breite Gassen zwischen gestapelten Stahlkisten am Wasser."),
         Map("city", "Neon-Viertel", TimeOfDay.Night, 3, 3, 40,
             "Ein Rundkurs um die Blocks: Leuchtreklamen, Kreuzungen, ein langer Bogen."),
+        Map("airfield", "Hikari Airfield", TimeOfDay.Night, 3, 1, 50,
+            "Auf der breiten Landebahn Schwung holen und das Umsetzen in den weiten Bögen üben."),
+        Map("bay", "Shiosai-Brücke", TimeOfDay.Dusk, 2, 1, 60,
+            "Über die lange Brücke am Windpark vorbei, dann hinunter in die engen Kurven über dem Wasser."),
+        Map("shrine", "Akari-Hain", TimeOfDay.Night, 3, 1, 70,
+            "Kurze Geraden und enge Wechselkurven im Zedernwald. Rote Tore und Laternen weisen den Weg."),
     ];
 
     /// <summary>The first competitions; <paramref name="mapIdOf"/> gives the id of a map key (the database's or the offline game's).</summary>
@@ -126,6 +132,12 @@ public static class SeedContent
             GameMode.Score, 2, 150, 3, 7, 15000, 35000, 60000, 2500, 5000, 10000, 4, 40),
         Competition(mapIdOf("pass"), "Talfahrt", "Zwei Runden über den Pass gegen die Schnellsten der Gegend.",
             GameMode.Race, 2, 0, 5, 8, RaceTarget("pass", 2, 65), RaceTarget("pass", 2, 80), RaceTarget("pass", 2, 95), 3000, 6000, 12000, 6, 50),
+        Competition(mapIdOf("airfield"), "Rollfeld", "Zwei Minuten auf dem Flugplatz. Halte die Kette bis zum nächsten Hangar.",
+            GameMode.Score, 3, 120, 1, 3, 9000, 22000, 36000, 1000, 2000, 4000, 1, 60),
+        Competition(mapIdOf("bay"), "Abendflut", "Zwei Runden in der Dämmerung. Bremse nach der Brücke rechtzeitig für die Abfahrt.",
+            GameMode.Race, 2, 0, 4, 5, RaceTarget("bay", 2, 75), RaceTarget("bay", 2, 90), RaceTarget("bay", 2, 105), 1500, 3000, 6000, 2, 70),
+        Competition(mapIdOf("shrine"), "Lichterkette", "Von Tor zu Tor im Drift. Finde den Rhythmus der Wechselkurven.",
+            GameMode.Score, 3, 105, 2, 6, 12000, 25000, 42000, 2000, 4000, 8000, 3, 80),
     ];
 
     /// <summary>A race target: the time for the laps at an average speed (km/h), rounded to the second.</summary>

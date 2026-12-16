@@ -94,6 +94,7 @@ jobs:
             node --check --input-type=module < "$f" || { echo "::error file=$f::syntax error"; exit 1; }
           done
           node -e "JSON.parse(require('fs').readFileSync('src/DriftKing.Module/wwwroot/data/maps.json','utf8'))"
+          node --test tests/*.test.mjs
 
       - name: The copy of the MatGame SDK is unchanged
         working-directory: DriftKing

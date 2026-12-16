@@ -13,7 +13,7 @@ public sealed record LevelsView(int Engine, int Turbo, int Suspension, int Tires
 
 /// <summary>A car to drive (garage, room seats): model, look, levels and the numbers of the physics.</summary>
 public sealed record CarView(long Id, long CarId, string Key, string Name, string Body, string Drive, string Paint, string Rims, string? Neon, string Decal, int Number,
-    LevelsView Levels, CarSpec Spec);
+    LevelsView Levels, CarSpec Spec, Fitment? Fitment = null);
 
 /// <summary>A part of a garage car: level and the price of the next level (null = at the top).</summary>
 public sealed record PartView(string Key, string Name, int Level, int? NextPrice);
@@ -77,7 +77,7 @@ public static class Views
 
     public static CarView Car(GarageCar garage, Car car)
         => new(garage.Id, car.Id, car.Key, car.Name, car.Body, car.Drive.ToString(), garage.Paint, garage.Rims, garage.Neon, garage.Decal, garage.Number,
-            new LevelsView(garage.Engine, garage.Turbo, garage.Suspension, garage.Tires, garage.SteeringKit), Tuning.SpecOf(car, garage));
+            new LevelsView(garage.Engine, garage.Turbo, garage.Suspension, garage.Tires, garage.SteeringKit), Tuning.SpecOf(car, garage), garage.Fitment);
 
     public static GarageCarView GarageCar(GarageCar garage, Car car)
         => new(Car(garage, car), car.Description, Enum.GetValues<Part>().Select(part =>

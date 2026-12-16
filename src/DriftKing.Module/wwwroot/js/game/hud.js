@@ -14,7 +14,7 @@ const MEDALS = [['gold', 'Gold'], ['silver', 'Silber'], ['bronze', 'Bronze']];
  * @param {{ mode: 'freeride'|'score'|'race', laps: number, durationS: number, goals: null|{ metric:'score'|'time', bronze:number, silver:number, gold:number },
  *           course: import('./world/course.js').Course, mapName: string }} options
  */
-export function createHud(host, { mode, laps, durationS, goals, course, mapName }) {
+export function createHud(host, { mode, laps, durationS, goals, course, mapName, city }) {
     host.innerHTML = template(mode, goals, mapName);
     host.hidden = false;
     host.dataset.mode = mode;
@@ -26,7 +26,7 @@ export function createHud(host, { mode, laps, durationS, goals, course, mapName 
         const el = $(name);
         if (el) el.textContent = value;
     };
-    const minimap = createMinimap($('minimap'), course);
+    const minimap = city ? null : createMinimap($('minimap'), course);
     const needle = $('needle');
     const maxMark = $('max');
     const rpmFill = $('rpm-fill');
@@ -51,6 +51,17 @@ export function createHud(host, { mode, laps, durationS, goals, course, mapName 
     return {
         /** Every frame with the numbers of the own car and the run (see run.js). */
         update(d) {
+            const prefs = settings.get();
+            host.classList.toggle('hud--clean', d.cockpit || !prefs.instruments);
+            const p = d.telemetry;
+            $('telemetry').hidden = !prefs.telemetry || !p;
+            if (prefs.telemetry && p) {
+                set('front-temp', `${Math.round(p.tyreTempFront)}°`);
+                set('rear-temp', `${Math.round(p.tyreTempRear)}°`);
+                set('lateral', `${Math.abs(p.lateralG).toFixed(2)} g`);
+                set('slip', `${p.rearSlip.toFixed(1)} m/s`);
+                set('drive', p.clutch ? 'Kupplung' : p.kick > 0 ? 'Kick!' : prefs.transmission === 'manual' ? 'Manuell' : 'Auto');
+            }
             const speed = unit === 'mph' ? d.speedKmh * 0.6214 : d.speedKmh;
             set('speed', String(Math.round(speed)));
             set('unit', unit === 'mph' ? 'MPH' : 'KM/H');
@@ -168,6 +179,11 @@ function template(mode, goals, mapName) {
         ticks.push(`<line x1="120" y1="${long ? 16 : 22}" x2="120" y2="30" transform="rotate(${a} 120 120)" class="${long ? 'long' : ''}"/>`);
     }
     return `
+    <div class="hud-box hud-data" data-hud="telemetry" hidden>
+        <span>Vorn<b data-hud="front-temp"></b></span><span>Hinten<b data-hud="rear-temp"></b></span>
+        <span>Quer<b data-hud="lateral"></b></span><span>Schlupf<b data-hud="slip"></b></span>
+        <span>Antrieb<b data-hud="drive"></b></span>
+    </div>
     <div class="hud-tl">
         <div class="hud-box hud-pos"><span class="hud-label">POS</span><b data-hud="pos">1</b><i data-hud="count">/1</i></div>
         <div class="hud-box hud-lapbox"><span class="hud-label">RUNDE</span><b data-hud="lap">1</b><i data-hud="laps">/1</i></div>

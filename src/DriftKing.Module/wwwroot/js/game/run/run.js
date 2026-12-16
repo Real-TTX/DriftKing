@@ -11,9 +11,11 @@ import { formatPoints, formatTime } from '../catalog.js';
 import { buildWorld } from '../world/world.js';
 import { CarPhysics, collideCars, emptyControls, REDLINE_RPM } from '../car/physics.js';
 import { BotDriver } from '../car/bot.js';
+import { preloadCarModels } from '../car/model-glb.js';
 import { Vehicle } from '../car/vehicle.js';
 import { Smoke } from '../fx/smoke.js';
 import { Skids } from '../fx/skids.js';
+import { createAtmosphere } from '../fx/atmosphere.js';
 import { Sparks } from '../fx/sparks.js';
 import { Backfires } from '../fx/flames.js';
 import { CarLights, HEADLIGHT_RESERVE } from '../fx/carlights.js';
@@ -21,6 +23,7 @@ import { FxLighting } from '../fx/lighting.js';
 import { LampStreaks } from '../fx/streaks.js';
 import { exposureOf } from '../fx/common.js';
 import { DriftScore, DRIFT_MIN_ANGLE } from './drift.js';
+import { createCityDrive } from './city-drive.js';
 import { RunCamera } from './camera.js';
 
 const STATE_INTERVAL = 1 / 12;
@@ -56,10 +59,12 @@ const DOT_COLOURS = ['#29e7ff', '#ffb020', '#3ef08a', '#8b5cf6', '#ff7a1a', '#f4
 export async function startRun(stage, options) {
     const { map, mode, seats, simulateBots = true, goals = null, events = {} } = options;
     // the developer autopilot: the URL flag of the dev pages or localStorage 'driftking.autopilot' = '1' (end-to-end tests of the menus)
-    const autopilot = options.autopilot === true || readAutopilot();
+    const autopilot = !options.city && (options.autopilot === true || readAutopilot());
     const quality = settings.get().quality;
+    if (quality !== 'low') void preloadCarModels(seats.map(s => s.car.key));
     // pool lights for the other cars' headlights (the rig lights the nearest few; none on low)
-    const lightReserve = quality === 'low' ? 0 : Math.min(HEADLIGHT_RESERVE, Math.max(0, seats.length - 1));
+    const capacityCars = options.city?.capacity ?? seats.length;
+    const lightReserve = quality === 'low' ? 0 : Math.min(HEADLIGHT_RESERVE, Math.max(0, capacityCars - 1));
     const world = await buildWorld(map.key, { timeOfDay: map.timeOfDay ?? 'night', quality, lightReserve });
     const course = world.course;
     const scene = world.scene;
@@ -69,23 +74,33 @@ export async function startRun(stage, options) {
     const exposure = exposureOf(scene);
     // the effects: rubber on the road, smoke lit like the scene, sparks, backfire; the cars' lamps light the road (rig) and the smoke
     const lighting = new FxLighting(world);
+    const atmosphere = createAtmosphere(scene, quality);
     const skids = new Skids(capacity.skids, { quality });
     const smoke = new Smoke(capacity.smoke, { fogFar: world.env.palette.fogFar * 0.7, lighting, exposure, quality });
     const sparks = new Sparks(capacity.sparks, { exposure });
     const backfires = new Backfires(16, { exposure });
     const carLights = new CarLights(world, quality, lighting);
     // the lamps mirrored in the wet road (medium/high: the PBR road is wet there)
-    const streaks = quality === 'low' ? null : new LampStreaks(seats.length, { wetness: world.wetness ?? 0.4, exposure });
+    const streaks = quality === 'low' ? null : new LampStreaks(capacityCars, { wetness: world.wetness ?? 0.4, exposure });
     scene.add(skids.mesh, smoke.mesh, sparks.mesh, backfires.group);
     if (streaks) scene.add(streaks.mesh);
     const rig = new RunCamera();
     rig.mode = settings.get().camera;
     rig.colliders = world.colliders;
+    audio.space(map.key);
     audio.unlock();
 
+    const city = options.city ? await createCityDrive(options.city, scene, quality) : null;
     const cars = seats.map((seat, slot) => createCar(seat, slot));
     const me = cars.find(c => c.kind === 'me') ?? cars[0];
-    rig.follow(me.vehicle.model);
+    // Never start a frame with the temporary body, even if a bot loads more slowly.
+    await Promise.all([city?.ready, ...cars.map(car => car.vehicle.parts.ready)]);
+    rig.follow(me.vehicle.model, me.view.neon, me.view.paint);
+    const stopCameraSync = settings.onChange(({ camera }) => {
+        if (rig.mode === 'orbit' || rig.mode === camera) return;
+        rig.mode = camera;
+        rig.snap();
+    });
     smoke.focus = me.vehicle.model.position;
     window.__fxDebug = { smoke, lighting, world, me, rig, sparks, backfires, skids };
     for (const car of cars) carLights.add(car.vehicle.model, { own: car === me && !!me.physics, neon: car.view.neon ?? null });
@@ -93,16 +108,17 @@ export async function startRun(stage, options) {
     const stateOf = model => stateByModel.get(model);
     const carHits = [];
     const lampList = [];
-    const hud = createHud(options.hud, { mode, laps, durationS: durationMs / 1000, goals, course, mapName: world.name });
+    const hud = createHud(options.hud, { mode, laps, durationS: durationMs / 1000, goals, course, mapName: world.name, city });
+    city?.mount(options.hud, me, cars, rig, hud);
     const input = createInput({ touchHost: options.hud });
 
     // the clock: race time 0 = green light; local performance time keeps it smooth, the epoch countdownAt aligns all clients
-    const countdownAt = options.countdownAt ?? Date.now() + 3200;
+    const countdownAt = options.countdownAt ?? Date.now() + (city ? 0 : 3200);
     let startPerf = performance.now() + (countdownAt - Date.now());
     let paused = false;
     let pausedAt = 0;
     let lastCount = null;
-    let countDone = false;
+    let countDone = !!city && (!city.online || countdownAt < Date.now());
     let ownFinishedAt = null;
     let disposed = false;
     let wrongWay = 0;
@@ -112,9 +128,10 @@ export async function startRun(stage, options) {
         const kind = seat.kind === 'bot' && !simulateBots ? 'remote' : seat.kind;
         const vehicle = new Vehicle(seat.car);
         scene.add(vehicle.model);
-        const spawn = course.spawn(slot);
+        const spawn = city?.spawnAt(seat.seat) ?? course.spawn(slot);
         const car = {
             seat: seat.seat,
+            playerId: seat.playerId,
             name: seat.name,
             kind,
             isBot: seat.kind === 'bot',
@@ -137,12 +154,16 @@ export async function startRun(stage, options) {
         };
         car.lastT = car.at.t;
         if (kind === 'me' || kind === 'bot') {
-            car.physics = new CarPhysics(seat.car.spec, kind === 'bot' ? { assist: 0.65, transmission: 'auto' } : autopilot ? { assist: 0.65 } : {});
+            car.physics = new CarPhysics(seat.car.spec, {
+                fitment: seat.car.fitment,
+                ...((kind === 'bot' || autopilot) ? { assist: 0.65, transmission: 'auto' } : {}),
+            });
             car.physics.reset(spawn.x, spawn.y, spawn.z, spawn.yaw);
             car.score = new DriftScore();
             car.ground = groundFor(car);
             if (kind === 'bot' || autopilot) car.driver = new BotDriver(course, { skill: seat.skill ?? 0.7, seed: seat.seat + 1 });
         } else {
+            if (city) vehicle.model.visible = false;
             car.kinematic = { x: spawn.x, z: spawn.z, yaw: spawn.yaw, vx: 0, vz: 0, mass: seat.car.spec?.massKg ?? 1300 };
             car.remoteState = { x: spawn.x, y: spawn.y, z: spawn.z, yaw: spawn.yaw, vx: 0, vz: 0, steer: 0, forward: 0, rearSlip: 0, frontSlip: 0, braking: 1, lateralG: 0,
                 accel: 0, pitch: 0, angle: 0, score: 0, combo: 0, lap: -1, progress: car.at.t, finished: false, drifting: false };
@@ -154,6 +175,14 @@ export async function startRun(stage, options) {
     /** The ground of one car: the course near the car's last place (its own hint), the slope along the course on the pass. */
     function groundFor(car) {
         const at = car.at;
+        if (world.collidersAt) {
+            const p = car.physics;
+            return {
+                get colliders() { return world.collidersAt(p.x, p.z, p.y); },
+                groundAt: (x, z) => world.groundAt(x, z, p.y),
+                slopeAt: (x, z) => world.slopeAt(x, z, p.y),
+            };
+        }
         return {
             colliders: world.colliders,
             groundAt(x, z) {
@@ -172,15 +201,18 @@ export async function startRun(stage, options) {
     addEventListener('keydown', unlock);
     addEventListener('pointerdown', unlock);
     function ensureVoices() {
-        if (me.voice || !audio.unlocked) return;
-        me.voice = audio.engine({ turbo: me.view.levels?.turbo ?? 0, own: true });
-        cars.filter(c => c !== me).slice(0, 3).forEach(c => (c.voice = audio.engine({ turbo: c.view.levels?.turbo ?? 0 })));
+        if (!audio.unlocked) return;
+        const engine = car => audio.engine({ turbo: car.view.levels?.turbo ?? 0, own: car === me,
+            body: car.view.body, exhaust: car.view.fitment?.exhaust });
+        me.voice ??= engine(me);
+        if (cars.length > 1) cars.filter(c => c !== me).slice(0, 3).forEach(c => (c.voice ??= engine(c)));
     }
 
     // ---- per frame
     const view = {
         scene,
         camera: rig.camera,
+        afterRender: city?.afterRender,
         update(dt) {
             if (disposed) return;
             frame(Math.min(dt, 0.05));
@@ -188,16 +220,20 @@ export async function startRun(stage, options) {
     };
     stage.show(view);
     let hudTimer = 0;
+    let lastCrashAt = -Infinity;
 
     function frame(dt) {
         const controls = input.read(dt);
         ensureVoices();
         if (controls.pause) events.pause?.();
+        else if (controls.map && city && !city.story && !city.canCancel()) events.pause?.(true);
         if (controls.camera) cycleCamera();
         const t = raceTime();
         countdown(t);
         const live = !paused;
-        const racing = t >= 0 && live;
+        const cityTime = Math.max(0, t / 1000);
+        const locked = city?.beforeFrame(cityTime, t >= 0 && live);
+        const racing = t >= 0 && live && !locked;
         const simDt = live ? dt : 0;
 
         for (const car of cars) {
@@ -218,8 +254,9 @@ export async function startRun(stage, options) {
                 if (controls.reset) resetCar(car);
             }
             car.controls = c;
-            car.physics.update(simDt, c, car.ground);
+            if (!city || car !== me) car.physics.update(simDt, c, car.ground);
         }
+        if (city && live) city.driveTraffic(simDt, cityTime, racing, carHits);
         if (racing) collideAll();
         for (const car of cars) {
             if (car.physics) {
@@ -232,10 +269,12 @@ export async function startRun(stage, options) {
         for (const car of cars) {
             const s = car.physics ? physicsState(car) : car.remoteState;
             stateByModel.set(car.vehicle.model, s);
-            car.vehicle.update(dt, s, live ? { skids, smoke, smokeRate: quality === 'low' ? 0.5 : 1 } : null);
+            car.vehicle.update(dt, s, live ? { skids, smoke, smokeRate: settings.get().smokeRate * (quality === 'low' ? 0.5 : 1) } : null);
             car.voice?.update({
                 rpm: car.physics?.rpm ?? 900 + Math.abs(s.forward) * 160,
                 throttle: car.controls?.throttle ?? (s.drifting ? 0.8 : 0.4),
+                gear: car.physics?.gear,
+                speed: car.physics?.speed,
                 slip: s.rearSlip,
                 distance: Math.hypot(s.x - ownState.x, s.z - ownState.z),
                 limiter: car.physics ? car.physics.rpm > REDLINE_RPM * 1.02 : false,
@@ -247,7 +286,14 @@ export async function startRun(stage, options) {
         }
         if (racing) contactEffects(simDt);
         carHits.length = 0;
-        rig.update(dt, ownState);
+        const indoors = city?.indoors(ownState);
+        const prefs = indoors ? { ...settings.get(), weather: 'clear' } : settings.get();
+        if (world.collidersAt) rig.colliders = me.ground.colliders;
+        rig.update(dt, ownState, prefs);
+        if (indoors) rig.camera.position.y = Math.min(rig.camera.position.y, ownState.y + 3.35);
+        if (city && live) city.update(simDt, cityTime, {
+            camera: rig.camera, skids, smoke, smokeRate: prefs.smokeRate * (quality === 'low' ? 0.5 : 1),
+        });
         rig.camera.updateMatrixWorld();
         hideCarsAtCamera();
         carLights.update(stateOf);
@@ -264,7 +310,9 @@ export async function startRun(stage, options) {
         smoke.update(simDt, rig.camera);
         sparks.update(simDt);
         backfires.update(simDt);
-        world.update(dt, rig.camera.position, rig.camera);
+        atmosphere.update(simDt, ownState, prefs, rig.mode);
+        world.update(dt, rig.camera.position, rig.camera, cityTime);
+        rig.updateMirrors?.(stage.renderer, world.scene);
         emitStates(dt);
         hudTimer += dt;
         if (hudTimer >= 1 / 30) {
@@ -280,6 +328,10 @@ export async function startRun(stage, options) {
         for (const car of cars) {
             if (car === me) continue;
             const model = car.vehicle.model;
+            if (city && (!car.snapshots.length || car.loading)) {
+                model.visible = false;
+                continue;
+            }
             const at = model.position;
             const profile = model.userData.profile ?? {};
             const dx = eye.x - at.x;
@@ -290,7 +342,7 @@ export async function startRun(stage, options) {
             const inside = Math.abs(dx * sin + dz * cos) < (profile.len ?? 2.3) + 1.2
                 && Math.abs(dx * cos - dz * sin) < (profile.width ?? 1.8) / 2 + 0.9
                 && eye.y < at.y + (profile.roof ?? 1.4) + 0.8;
-            model.visible = rig.mode === 'hood' || !inside;
+            model.visible = rig.mode === 'hood' || rig.mode === 'cockpit' || !inside || eye.y < at.y - 0.6;
         }
     }
 
@@ -302,7 +354,8 @@ export async function startRun(stage, options) {
             const p = car.physics;
             if (!p) continue;
             if (p.impact > 0.4 && p.speed > 3) wallSparks(p, dt);
-            const pop = backfires.watch(car.vehicle.model, p, car.controls, dt, car === me ? 1 : 0.55);
+            const eagerness = car.view.fitment?.exhaust === 'race' ? 1.6 : 1;
+            const pop = settings.get().backfire ? backfires.watch(car.vehicle.model, p, car.controls, dt, car === me ? eagerness : 0.55) : 0;
             if (pop > 0) car.voice?.backfire?.(pop);
         }
         for (const hit of carHits) carSparks(hit);
@@ -316,7 +369,7 @@ export async function startRun(stage, options) {
         for (const offset of BODY_CIRCLES) {
             const cx = p.x + sin * offset;
             const cz = p.z + cos * offset;
-            const c = world.colliders.contact(cx, cz, reach, contact);
+            const c = (world.collidersAt?.(p.x, p.z, p.y) ?? world.colliders).contact(cx, cz, reach, contact);
             if (!c) continue;
             const inside = reach - c.depth;
             const hard = p.impact > 3;
@@ -357,11 +410,9 @@ export async function startRun(stage, options) {
     }
 
     function cycleCamera() {
-        const order = ['chase', 'near', 'hood'];
+        const order = ['chase', 'near', 'hood', 'cockpit'];
         const next = order[(order.indexOf(rig.mode) + 1) % order.length];
         settings.set({ camera: next });
-        if (rig.mode !== 'orbit') rig.mode = next;
-        rig.snap();
     }
 
     /** 3 – 2 – 1 – LOS! (beeps on every number); joining after the green light shows the LOS! only. */
@@ -384,8 +435,8 @@ export async function startRun(stage, options) {
 
     /** Back onto the course (R, or a stuck bot): a few metres back, in the middle, standing; the running chain is lost. */
     function resetCar(car) {
-        const p = course.at(car.at.s - 4);
-        car.physics.reset(p.x, p.y, p.z, Math.atan2(p.tx, p.tz));
+        const p = city ? city.reset(car.physics) : course.at(car.at.s - 4);
+        car.physics.reset(p.x, p.y, p.z, p.yaw ?? Math.atan2(p.tx, p.tz));
         car.score.resetChain();
         if (car === me) rig.snap();
     }
@@ -397,6 +448,7 @@ export async function startRun(stage, options) {
             for (let j = 0; j < cars.length; j++) {
                 const b = cars[j];
                 if (i === j || (b.physics && j < i)) continue;
+                if (city && (!b.snapshots.length || b.loading || Math.abs(a.physics.y - b.remoteState.y) > 2 || city.ghost(b))) continue;
                 const other = b.physics ?? b.kinematic;
                 const strength = b.physics ? collideCars(a.physics, b.physics, false) : collideCars(a.physics, b.kinematic, true);
                 // remembered for the sparks only
@@ -408,7 +460,31 @@ export async function startRun(stage, options) {
     /** Course position, checkpoints, laps, the drift score and the finish of a car this client drives. */
     function progress(car, t, dt) {
         const p = car.physics;
-        const at = course.locate(p.x, p.z, car.at.index, car.at);
+        const at = city ? car.at : course.locate(p.x, p.z, car.at.index, car.at);
+        if (!city) updateLap(car, t, at);
+        if (car.finished) return;
+        const speedKmh = p.speed * 3.6;
+        const angle = p.driftAngle;
+        const wallDistance = car.ground.colliders.distance(p.x, p.z, 3.5) - 0.95;
+        const tandem = Math.abs(angle) >= DRIFT_MIN_ANGLE && cars.some(o => o !== car && isDrifting(o) && distance(o, p) < 8);
+        const happened = car.score.update(dt, { angle, speedKmh, wallDistance, tandem, impact: p.impact });
+        if (car === me) {
+            for (const e of happened) {
+                if (e.kind === 'crash') {
+                    if (t - lastCrashAt < 950) continue;
+                    lastCrashAt = t;
+                }
+                hud.event(e);
+                if (e.kind === 'bank') audio.ui('bank');
+                if (e.kind === 'crash') audio.ui('crash');
+            }
+            const along = p.vx * at.tx + p.vz * at.tz;
+            wrongWay = !city && along < -3 ? wrongWay + dt : 0;
+        }
+        if (mode === 'race' && car.lap >= laps) finish(car, t, false);
+    }
+
+    function updateLap(car, t, at) {
         // checkpoints in order, then the line
         const next = CHECKPOINTS[car.checkpoint];
         if (next !== undefined && at.t >= next && at.t < next + 0.15) car.checkpoint++;
@@ -425,22 +501,6 @@ export async function startRun(stage, options) {
             car.lapStart = t;
         }
         car.lastT = at.t;
-        if (car.finished) return;
-        const speedKmh = p.speed * 3.6;
-        const angle = p.driftAngle;
-        const wallDistance = world.colliders.distance(p.x, p.z, 3.5) - 0.95;
-        const tandem = Math.abs(angle) >= DRIFT_MIN_ANGLE && cars.some(o => o !== car && isDrifting(o) && distance(o, p) < 8);
-        const happened = car.score.update(dt, { angle, speedKmh, wallDistance, tandem, impact: p.impact });
-        if (car === me) {
-            for (const e of happened) {
-                hud.event(e);
-                if (e.kind === 'bank') audio.ui('bank');
-                if (e.kind === 'crash') audio.ui('crash');
-            }
-            const along = p.vx * at.tx + p.vz * at.tz;
-            wrongWay = along < -3 ? wrongWay + dt : 0;
-        }
-        if (mode === 'race' && car.lap >= laps) finish(car, t, false);
     }
 
     function isDrifting(car) {
@@ -450,6 +510,7 @@ export async function startRun(stage, options) {
 
     function distance(car, p) {
         const s = car.physics ?? car.remoteState;
+        if (city && Math.abs(s.y - p.y) > 2) return Infinity;
         return Math.hypot(s.x - p.x, s.z - p.z);
     }
 
@@ -525,6 +586,7 @@ export async function startRun(stage, options) {
             round(p.driftAngle, 1),
             Math.round(car.score.live), Math.round(car.score.chain),
             Math.max(0, car.lap), round(car.at.t, 4), flags,
+            ...(city ? [Math.round(car.score.total), city.busy ? 1 : 0] : []),
         ]);
     }
 
@@ -572,7 +634,10 @@ export async function startRun(stage, options) {
         s.drifting = (b.d[16] & 2) === 2;
         s.braking = (b.d[16] & 4) === 4 ? 1 : 0;
         s.lateralG = Math.max(-1, Math.min(1, -s.angle / 60));
-        s.pitch = world.flat ? 0 : course.locate(s.x, s.z, car.at.index, car.at).slope * Math.cos(s.yaw - Math.atan2(car.at.tx, car.at.tz));
+        s.busy = (b.d[16] & 8) !== 0 || b.d[19] > 0 || b.d[18] === 1;
+        const grade = world.slopeAt?.(s.x, s.z, s.y);
+        s.bank = grade ? grade.slope * (Math.cos(s.yaw)*grade.tx - Math.sin(s.yaw)*grade.tz) : 0;
+        s.pitch = grade ? grade.slope * (Math.sin(s.yaw) * grade.tx + Math.cos(s.yaw) * grade.tz) : world.flat || city ? 0 : course.locate(s.x, s.z, car.at.index, car.at).slope * Math.cos(s.yaw - Math.atan2(car.at.tx, car.at.tz));
         Object.assign(car.kinematic, { x: s.x, z: s.z, yaw: s.yaw, vx: s.vx, vz: s.vz });
     }
 
@@ -588,6 +653,8 @@ export async function startRun(stage, options) {
             reverse: p?.reverse ?? false,
             rpm: p?.rpm ?? 900,
             rpmMax: REDLINE_RPM * 1.04,
+            cockpit: rig.mode === 'cockpit',
+            telemetry: p,
             throttle: me.controls?.throttle ?? controls.throttle,
             brake: me.controls?.brake ?? controls.brake,
             handbrake: me.controls?.handbrake ?? controls.handbrake,
@@ -641,9 +708,34 @@ export async function startRun(stage, options) {
             const car = cars.find(c => c.seat === seat);
             if (!car || car.physics || !Array.isArray(packed) || packed.length < 17) return;
             const now = performance.now();
+            const last = car.snapshots.at(-1)?.d;
+            if (city && last && (Math.hypot(last[1] - packed[1], last[3] - packed[3]) > 25 || Math.abs(last[2] - packed[2]) > 3)) {
+                car.snapshots.length = 0;
+            }
             car.offset = Math.min(car.offset, now - packed[0]);
             car.snapshots.push({ t: packed[0], d: packed });
             if (car.snapshots.length > 30) car.snapshots.shift();
+        },
+
+        syncCity(roster) {
+            if (disposed || !city) return;
+            const own = roster.find(s => s.kind === 'me');
+            if (!own) return;
+            for (const c of [...cars]) {
+                if (c !== me && !roster.some(s => s.seat === c.seat && s.playerId === c.playerId)) this.leave(c.seat);
+            }
+            me.seat = own.seat;
+            for (const s of roster) {
+                if (s.kind !== 'remote' || cars.some(c => c.seat === s.seat)) continue;
+                const c = createCar(s, s.seat);
+                c.loading = true;
+                cars.push(c);
+                c.vehicle.parts.ready.then(() => {
+                    if (disposed || !cars.includes(c)) return;
+                    carLights.add(c.vehicle.model, { neon: c.view.neon ?? null });
+                    c.loading = false;
+                });
+            }
         },
 
         leave(seat) {
@@ -663,6 +755,7 @@ export async function startRun(stage, options) {
             for (const car of cars) if (car.physics && !car.finished) finish(car, t, true);
         },
 
+        city,
         setPaused(value) {
             if (value === paused) return;
             if (value) {
@@ -681,10 +774,15 @@ export async function startRun(stage, options) {
             if (disposed) return;
             disposed = true;
             if (stage.view === view) stage.clear();
+            stopCameraSync();
+            rig.dispose();
+            if (window.__fxDebug?.rig === rig) delete window.__fxDebug;
             input.dispose();
             removeEventListener('keydown', unlock);
             removeEventListener('pointerdown', unlock);
+            city?.dispose();
             hud.dispose();
+            audio.space('open');
             carLights.dispose();
             for (const car of cars) {
                 car.voice?.dispose();
@@ -694,6 +792,7 @@ export async function startRun(stage, options) {
             smoke.dispose();
             sparks.dispose();
             backfires.dispose();
+            atmosphere.dispose();
             streaks?.dispose();
             world.dispose();
         },
@@ -726,6 +825,9 @@ function physicsState(car) {
     s.vx = p.vx;
     s.vz = p.vz;
     s.speed = p.speed;
+    s.rpm = p.rpm;
+    s.gear = p.reverse ? 'R' : p.gear;
+    s.angle = p.driftAngle;
     s.steer = p.steer;
     s.forward = p.forwardSpeed;
     s.rearSlip = p.rearSlip;
@@ -733,7 +835,9 @@ function physicsState(car) {
     s.braking = (car.controls?.brake ?? 0) > 0.1 || (car.controls?.handbrake ?? 0) > 0.5;
     s.lateralG = p.lateralG;
     s.accel = p.accel;
-    s.pitch = car.at.slope ? car.at.slope * Math.cos(p.yaw - Math.atan2(car.at.tx, car.at.tz)) : 0;
+    const grade = car.ground.slopeAt(p.x, p.z);
+    s.bank = grade?.slope ? grade.slope * (Math.cos(p.yaw)*grade.tx - Math.sin(p.yaw)*grade.tz) : 0;
+    s.pitch = grade?.slope ? grade.slope * (Math.sin(p.yaw) * grade.tx + Math.cos(p.yaw) * grade.tz) : 0;
     s.drifting = Math.abs(p.driftAngle) >= DRIFT_MIN_ANGLE && p.speed > 8.3;
     return s;
 }

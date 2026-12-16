@@ -48,7 +48,6 @@ export class Vehicle {
         this.roll = new Spring(ROLL);
         this.pitch = new Spring(PITCH);
         this.heave = new Spring(HEAVE);
-        this.rideHeight = this.parts.body.position.y;
         this.lastY = null;
         this.vy = null;
         this.time = 0;
@@ -69,6 +68,7 @@ export class Vehicle {
         m.position.set(s.x, s.y, s.z);
         m.rotation.y = s.yaw;
         m.rotation.x = -Math.atan(s.pitch ?? 0);
+        m.rotation.z = s.roll ?? Math.atan(s.bank ?? 0);
         this.time += dt;
 
         // the ground's vertical acceleration pushes the body on its springs (crests, kerbs, landings); a jump in height resets
@@ -92,7 +92,7 @@ export class Vehicle {
         body.rotation.x = clamp(this.pitch.update(dt, pitch), PITCH.limit * 1.25);
         const heave = clamp(this.heave.update(dt, 0, ay * 0.6), HEAVE.limit);
         const buzz = Math.sin(this.time * 2 * Math.PI * 9.5) * 0.0008 * Math.min(1, speed / 25);
-        body.position.y = this.rideHeight + heave + buzz;
+        body.position.y = -this.parts.profile.drop + heave + buzz;
 
         // wheels: the fronts steer, all spin (the rears a little faster when they spin up in a drift)
         // a real model (model-glb.js) has its own wheel size
@@ -122,25 +122,20 @@ export class Vehicle {
     effects(dt, s, { skids, smoke, smokeRate = 1 }) {
         const sin = Math.sin(s.yaw);
         const cos = Math.cos(s.yaw);
-        const profile = this.parts.profile;
-        const half = profile.halfTrack ?? (profile.width - 0.26) / 2;
         const rear = Math.min(1, Math.max(0, ((s.rearSlip ?? 0) - 2.5) / 9));
         const front = Math.min(1, Math.max(0, ((s.frontSlip ?? 0) - 4) / 10));
-        let k = 0;
-        for (const z of [CAR.wheelbase / 2, -CAR.wheelbase / 2]) {
-            for (const side of [1, -1]) {
-                const x = s.x + cos * side * half + sin * z;
-                const wz = s.z - sin * side * half + cos * z;
-                const strength = z > 0 ? front : rear;
-                skids?.mark(this.wheelIds[k], x, s.y, wz, strength);
-                if (z < 0 && smoke && strength > 0.2 && Math.random() < strength * smokeRate * dt * 22) {
-                    const vx = (s.vx ?? sin * (s.forward ?? 0)) * 0.5;
-                    const vz = (s.vz ?? cos * (s.forward ?? 0)) * 0.5;
-                    smoke.emit(x, s.y + 0.35, wz, vx, vz, 0.6, strength);
-                }
-                k++;
+        this.parts.wheels.forEach(({ pivot, front: isFront }, k) => {
+            const { x: offset, z } = pivot.position;
+            const x = s.x + cos * offset + sin * z;
+            const wz = s.z - sin * offset + cos * z;
+            const strength = isFront ? front : rear;
+            skids?.mark(this.wheelIds[k], x, s.y, wz, strength);
+            if (!isFront && smoke && strength > 0.2 && Math.random() < strength * smokeRate * dt * 22) {
+                const vx = (s.vx ?? sin * (s.forward ?? 0)) * 0.5;
+                const vz = (s.vz ?? cos * (s.forward ?? 0)) * 0.5;
+                smoke.emit(x, s.y + 0.35, wz, vx, vz, 0.6, strength);
             }
-        }
+        });
     }
 
     dispose() {

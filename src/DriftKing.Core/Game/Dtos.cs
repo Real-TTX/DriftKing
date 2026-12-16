@@ -40,6 +40,13 @@ public sealed record RoomView(
 /// <summary>An open room in the lobby list.</summary>
 public sealed record RoomListView(string Code, string Host, MapRef Map, string Mode, int Humans, int MaxPlayers, int Bots);
 
+/// <summary>Private duel update. Seat A challenges seat B. Scores are gates passed (race) or drift points. All times are Unix milliseconds.</summary>
+public sealed record DuelView(Guid Id, string Mode, int RouteId, int From, int To, string Status, long? StartAt, long EndsAt, long ServerNow,
+    int ScoreA, int ScoreB, int? Winner);
+
+/// <summary>Time of the green light for a reserved city tuner, synchronized to the server clock in Unix milliseconds.</summary>
+public sealed record TunerStart(long StartAt, long ServerNow);
+
 /// <summary>One car in the results.</summary>
 public sealed record ResultEntryView(int Seat, string Name, bool IsBot, long? PlayerId, string CarName, int Place, long Score, int? TimeMs, int? BestLapMs,
     long BestCombo, double MaxAngle, double DriftDistanceM, bool Finished, long Money, long Xp, bool Flagged);

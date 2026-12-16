@@ -77,8 +77,19 @@ public static class GarageRules
     }
 
     /// <summary>Changes the look: paint and rims any colour (#rrggbb), neon one of the neon colours or none, a decal of the list, a number 1..99.</summary>
-    public static void SetLook(GarageCar garage, string? paint, string? rims, string? neon, string? decal, int? number)
+    public static void SetLook(GarageCar garage, string? paint, string? rims, string? neon, string? decal, int? number, Fitment? fitment = null)
     {
+        if (fitment is not null &&
+            (fitment.SpacerFront is < 0 or > 60 || fitment.SpacerRear is < 0 or > 60 ||
+             fitment.CamberFront is < 0 or > 6 || fitment.CamberRear is < 0 or > 6 ||
+             fitment.Lowering is < 0 or > 45 || fitment.ShorterDrive is < 0 or > 20 ||
+             fitment.PressureFront is < 16 or > 32 || fitment.PressureRear is < 16 or > 32 ||
+             fitment.Exhaust is not ("stock" or "street" or "twin" or "quad" or "race") ||
+             fitment.Finish is not ("steel" or "titanium" or "black")))
+        {
+            throw new BusinessException("Prüfe Fahrwerk, Auspuff, Achsübersetzung und Reifendruck.", "fitment");
+        }
+
         if (paint is not null)
         {
             garage.Paint = Looks.IsColor(paint) ? paint.ToLowerInvariant() : throw new BusinessException("Diese Farbe gibt es nicht.", "paint");
@@ -104,6 +115,8 @@ public static class GarageRules
         {
             garage.Number = number is >= 1 and <= 99 ? number.Value : throw new BusinessException("Die Startnummer geht von 1 bis 99.", "number");
         }
+
+        garage.Fitment = fitment ?? garage.Fitment;
     }
 
     /// <summary>A bot's car: a car of the catalogue that fits the skill, in a random paint, tuned by the skill.</summary>
@@ -152,6 +165,11 @@ public static class RunRules
     public static IReadOnlyList<Outcome> Outcomes(DriftRoom room, DateTime now, int maxPointsPerSecond, int rewardFactorPercent)
     {
         var settings = room.Settings;
+        if (settings.IsCity)
+        {
+            return [];
+        }
+
         var start = room.StartAt ?? room.CreatedAt;
         var rows = room.Seats.Select(seat =>
         {

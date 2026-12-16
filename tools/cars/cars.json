@@ -1,6 +1,11 @@
 {
   "s14a": {
     "car": "Nissan 200SX S14a",
+    "mounts": {
+      "exhaust": [
+        [0.422, 0.331, -2.286]
+      ]
+    },
     "note": "coupe, RWD – the owner's favourite: take the best model there is",
     "length": 4.52,
     "wheelbase": 2.525,
@@ -104,6 +109,11 @@
   },
   "hotaru": {
     "car": "Toyota Sprinter Trueno AE86",
+    "mounts": {
+      "exhaust": [
+        [0.469, 0.246, -2.094]
+      ]
+    },
     "note": "hatch, RWD (no film or anime livery)",
     "length": 4.205,
     "wheelbase": 2.4,
@@ -246,6 +256,11 @@
   },
   "yurei": {
     "car": "Nissan Silvia S15 Spec-R",
+    "mounts": {
+      "exhaust": [
+        [0.387, 0.267, -2.185]
+      ]
+    },
     "note": "coupe, RWD",
     "length": 4.445,
     "wheelbase": 2.525,
@@ -301,6 +316,12 @@
   },
   "raijin": {
     "car": "Nissan Skyline GT-R R34",
+    "mounts": {
+      "exhaust": [
+        [0.508, 0.351, -2.332],
+        [-0.513, 0.351, -2.332]
+      ]
+    },
     "note": "wide, AWD",
     "length": 4.6,
     "wheelbase": 2.665,
@@ -388,6 +409,12 @@
   },
   "oni": {
     "car": "Ford Mustang GT",
+    "mounts": {
+      "exhaust": [
+        [0.574, 0.306, -2.358],
+        [-0.574, 0.306, -2.358]
+      ]
+    },
     "note": "muscle, RWD (S550: 4.784 m; S650: 4.811 m) – the model is a 2018 S550 facelift",
     "length": 4.784,
     "wheelbase": 2.72,
@@ -440,6 +467,11 @@
   },
   "tora": {
     "car": "Toyota Supra A80",
+    "mounts": {
+      "exhaust": [
+        [0.477, 0.35, -2.242]
+      ]
+    },
     "note": "wide, RWD (stock A80 with the factory wing – no good CC BY widebody found)",
     "length": 4.515,
     "wheelbase": 2.55,
@@ -482,6 +514,12 @@
   },
   "g81": {
     "car": "BMW M3 Competition Touring G81",
+    "mounts": {
+      "exhaust": [
+        [0.33, 0.322, -2.485],
+        [-0.33, 0.322, -2.485]
+      ]
+    },
     "note": "sedan body, AWD (xDrive)",
     "length": 4.801,
     "wheelbase": 2.857,
@@ -659,6 +697,12 @@
   },
   "gr86": {
     "car": "Toyota GR86",
+    "mounts": {
+      "exhaust": [
+        [0.454, 0.189, -2.03],
+        [-0.443, 0.189, -2.03]
+      ]
+    },
     "note": "coupe, RWD (ZN8, street-tuned: deep-lip wheels, wing)",
     "length": 4.265,
     "wheelbase": 2.575,

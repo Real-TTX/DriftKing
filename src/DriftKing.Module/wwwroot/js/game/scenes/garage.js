@@ -20,11 +20,8 @@ const TURNTABLE = { radius: 3.3, top: 0.14, speed: 0.16 };
 /** The post chain of the garage: a touch less exposure than the street (the softboxes are bright), a soft bloom on the panels. */
 const POST = Object.freeze({ exposure: 1.15, bloom: { strength: 0.42, radius: 0.6, threshold: 1.25 }, vignette: 0.36, grain: 0.03 });
 
-/** The camera: a slow, wide sway around the front quarter of the car (long lens, eye a little below standing height). */
+/** Long lens above the turntable. The player can spin the car and zoom in. */
 const CAMERA = { fov: 34, distance: 9.8, height: 1.6, look: 0.62 };
-
-/** In the menu the car stands between the car list (left) and the tuning panel (right): this many CSS pixels left of the middle. */
-const MENU_SHIFT_PX = 70;
 
 /**
  * Shows the garage on the stage (until dispose()).
@@ -38,32 +35,47 @@ export async function createGarageScene(stage) {
     let car = null;
     let carView = null;
     let disposed = false;
-    let time = 0;
-    let spin = 0.4;
-    let framedAspect = 0;
+    let spin = -0.12;
+    let rotating = true;
+    let detail = false;
+    let targetSpin = null;
+    let zoom = 1;
+    let framed = '';
+    let available = null;
 
     view.scene = set.scene;
 
     function update(dt) {
         if (disposed) return;
-        time += dt;
-        spin += dt * TURNTABLE.speed;
+        const ease = 1 - Math.exp(-9 * dt);
+        if (rotating) spin += dt * TURNTABLE.speed;
+        else if (targetSpin !== null) spin += Math.atan2(Math.sin(targetSpin - spin), Math.cos(targetSpin - spin)) * ease;
         set.top.rotation.y = spin;
-        const angle = 0.6 + Math.sin(time * 0.11) * 0.36;
-        const distance = CAMERA.distance + Math.sin(time * 0.07 + 1) * 0.45;
-        camera.position.set(Math.sin(angle) * distance, CAMERA.height + Math.sin(time * 0.09) * 0.18, Math.cos(angle) * distance);
+        zoom += ((detail ? 0.69 : 1) - zoom) * ease;
+        frame();
+        const angle = 0.6;
+        const distance = (available ?? CAMERA.distance) * zoom;
+        camera.position.set(Math.sin(angle) * distance, CAMERA.height * zoom, Math.cos(angle) * distance);
         camera.lookAt(0, CAMERA.look, 0);
-        if (camera.aspect !== framedAspect) frame();
         set.mirror?.fit(stage.renderer);
     }
 
-    /** Shifts the lens so the car sits in the free middle of the garage screen (wide screens only). */
+    /** Put the optical centre inside the unobstructed part of the window, including on phones. */
     function frame() {
-        framedAspect = camera.aspect;
-        const width = stage.size().width;
-        const fraction = camera.aspect > 1.3 ? Math.min(0.06, MENU_SHIFT_PX / Math.max(1, width)) : 0;
-        camera.filmOffset = fraction * 70 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
-        camera.updateProjectionMatrix();
+        const rect = document.querySelector('.garage-stage')?.getBoundingClientRect();
+        if (!rect) return;
+        const { width, height } = stage.size();
+        const key = [rect.x, rect.y, rect.width, rect.height, width, height].join('/');
+        if (framed === key) return;
+        framed = key;
+        const cx = rect.x + rect.width * 0.5;
+        const cy = rect.y + rect.height * 0.43;
+        const focal = height / (2 * Math.tan(THREE.MathUtils.degToRad(CAMERA.fov / 2)));
+        const ideal = Math.max(7.8, focal * Math.max(5.25 / rect.width, 2.45 / rect.height));
+        // Widen the lens in portrait instead of moving the camera through the workshop wall.
+        available = Math.min(9.8, ideal);
+        camera.zoom = available / ideal;
+        camera.setViewOffset(width, height, width / 2 - cx, height / 2 - cy, width, height);
     }
 
     /** Builds the current car onto the turntable of the current set (replaces the one there). */
@@ -76,6 +88,16 @@ export async function createGarageScene(stage) {
         if (!carView) return;
         car = buildCar(carView);
         car.position.y = TURNTABLE.top;
+        // The studio floor is flat. Bring the halo down to the disc so it cannot wash over the lower tyre.
+        if (car.userData.neon) car.userData.neon.position.y = -0.031;
+        // A superseded or unloaded model must never show up, even for one frame.
+        const pending = car;
+        car.visible = false;
+        car.userData.ready.then(() => {
+            if (disposed || car !== pending) return;
+            car.userData.fit(carView.fitment);
+            car.visible = true;
+        });
         // the headlight beam lies on the road in a run; the turntable has no road
         if (car.userData.beam) car.userData.beam.visible = false;
         if (set.quality === 'high') {
@@ -110,9 +132,24 @@ export async function createGarageScene(stage) {
         /** Puts this car on the turntable (replaces the one there). */
         show(next) {
             if (disposed) return;
+            const updateOnly = carView && ['id', 'key', 'paint', 'rims', 'decal', 'number', 'neon', 'levels']
+                .every(k => next[k] === carView[k]);
             carView = next;
-            placeCar();
+            if (updateOnly) car?.userData.fit?.(next.fitment);
+            else placeCar();
+            return car?.userData.ready;
         },
+
+        angle(mode) {
+            rotating = mode === 'auto';
+            targetSpin = rotating ? null : 0.6 - ({ front: 0.68, side: 1.57, rear: 2.88 }[mode] ?? 0);
+        },
+        turn(dx) {
+            rotating = false;
+            targetSpin = null;
+            spin += dx * 0.012;
+        },
+        zoom(on) { detail = on; },
 
         dispose() {
             if (disposed) return;

@@ -11,6 +11,7 @@ import { buildRoadMarkings } from './props-markings.js';
 import { flatUV, instanced, isPbr, lathe, materialsOf, ownMaterial, paint, placement, rod } from './props-common.js';
 
 export { buildRoadMarkings } from './props-markings.js';
+export { courseEdges } from './course.js';
 
 /**
  * The asphalt texture of the old look (repeats every 8 m along the road): grain, edge lines, a dashed centre line in white or yellow.
@@ -134,32 +135,6 @@ export function ribbonGeometry(course, from, to, { lift = 0, repeat = 8, metric 
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
-}
-
-/**
- * The two edges of the course at lateral ±(width/2 + offset) as polylines [{ x, y, z }] (every `every` samples),
- * and (when colliders are given) walls along them.
- */
-export function courseEdges(course, offset, { every = 2, colliders = null } = {}) {
-    const left = [];
-    const right = [];
-    const d = course.width / 2 + offset;
-    for (let i = 0; i < course.count; i += every) {
-        const lx = course.tz[i];
-        const lz = -course.tx[i];
-        left.push({ x: course.x[i] + lx * d, y: course.y[i], z: course.z[i] + lz * d });
-        right.push({ x: course.x[i] - lx * d, y: course.y[i], z: course.z[i] - lz * d });
-    }
-    if (colliders) {
-        for (const line of [left, right]) {
-            for (let k = 0; k < line.length; k++) {
-                const a = line[k];
-                const b = line[(k + 1) % line.length];
-                colliders.addSegment(a.x, a.z, b.x, b.z);
-            }
-        }
-    }
-    return { left, right };
 }
 
 /** A vertical band along a closed polyline from height y0 to y1 above it (guardrail beam, parapet face), as geometry. */

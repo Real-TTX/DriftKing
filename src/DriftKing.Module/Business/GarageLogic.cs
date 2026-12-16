@@ -41,11 +41,11 @@ public static class GarageLogic
     }
 
     public static async Task<GarageView> SetLookAsync(AppDbContext db, Actor actor, long garageCarId, string? paint, string? rims, string? neon, string? decal,
-        int? number)
+        int? number, Fitment? fitment = null)
     {
         Guard.Player(actor);
         var garage = await OwnAsync(db, actor, garageCarId);
-        GarageRules.SetLook(garage, paint, rims, neon, decal, number);
+        GarageRules.SetLook(garage, paint, rims, neon, decal, number, fitment);
         db.ActingAs(actor.AuditId);
         await db.SaveChangesAsync();
         return await GarageAsync(db, actor);

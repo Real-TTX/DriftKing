@@ -10,6 +10,15 @@ import { startRun } from './run/run.js';
  * Returns { room, mySeat, online, finishNow(), setPaused(bool), dispose() }.
  */
 export async function launchRun(stage, room, handlers) {
+    // The local city is independent of matchmaking and never submits race times, XP or scores.
+    if (room.city) {
+        const local = await startRun(stage, {
+            map: room.map, mode: 'freeride', seats: room.seats, city: room.city,
+            hud: document.getElementById('dk-hud'), events: { pause: handlers.pause },
+        });
+        return { room, city: local.city, setPaused: local.setPaused, dispose: local.dispose };
+    }
+    if (room.map.key === 'tokyo') return launchOnlineCity(stage, room, handlers);
     const me = session.player?.id;
     const mySeat = room.seats.find(s => s.playerId === me)?.seat ?? null;
     // the server's clock: startAt is server time, the run counts in this browser's Date.now()
@@ -63,6 +72,106 @@ export async function launchRun(stage, room, handlers) {
             for (const off of offs) off();
             run.dispose();
         },
+    };
+}
+
+// Room/State may arrive while the GLBs are loading, or during a player handover. Keep just the
+// latest roster and position for each seat, then let the run update cars without rebuilding Tokyo.
+const reconnects = new WeakMap();
+function watchReconnect(connection, listener) {
+    if (!connection) return () => {};
+    if (!reconnects.has(connection)) {
+        const listeners = new Set();
+        reconnects.set(connection, listeners);
+        connection.onreconnecting(() => listeners.forEach(fn => fn(false)));
+        connection.onreconnected(() => listeners.forEach(fn => fn(true)));
+    }
+    const group = reconnects.get(connection);
+    group.add(listener);
+    return () => group.delete(listener);
+}
+
+async function launchOnlineCity(stage, room, handlers) {
+    const channel = api;
+    const transport = channel.transport();
+    const pending = new Map();
+    const offs = [];
+    let roster = room, run, ended = false, closed, reconnecting = false, queuedDuel = null;
+    const seats = () => roster.seats.filter(s => s.connected !== false).map(s => ({
+        ...s, kind: s.playerId === session.player?.id ? 'me' : 'remote',
+    }));
+    const refresh = next => {
+        if (next.token !== room.token || ended) return;
+        roster = next;
+        if (run) run.syncCity(seats());
+    };
+    const close = reason => {
+        if (ended) return;
+        closed = reason;
+        if (run) handlers.closed(reason);
+    };
+    const dispose = () => {
+        ended = true;
+        for (const off of offs) off();
+        run?.dispose();
+    };
+    offs.push(channel.on('Room', refresh));
+    offs.push(channel.on('Left', seat => {
+        pending.delete(seat);
+        run?.leave(seat);
+    }));
+    offs.push(channel.on('State', (seat, packed) => {
+        if (run) run.remote(seat, packed);
+        else pending.set(seat, packed);
+    }));
+    offs.push(channel.on('Duel', info => {
+        if (run) run.city.receive(info);
+        else queuedDuel = info.status === 'pending' ? { info, receivedAt: performance.now() } : null;
+    }));
+    offs.push(channel.on('Closed', close));
+    offs.push(transport.onClose(() => close('Verbindung zum Raum verloren.')));
+    offs.push(watchReconnect(transport.connection, async connected => {
+        reconnecting = true;
+        if (!connected) {
+            run?.city.disconnected();
+            return;
+        }
+        try {
+            const next = await channel.invoke('JoinTokyo', room.code);
+            if (ended) return;
+            if (next.token !== room.token) return close('Der Raum ist abgelaufen.');
+            refresh(next);
+            reconnecting = false;
+        } catch (e) { close(e.message); }
+    }));
+    try {
+        run = await startRun(stage, {
+            map: room.map, mode: 'freeride', seats: seats(), simulateBots: false,
+            city: { online: true, location: 0, code: room.code, capacity: room.maxPlayers,
+                invoke: (method, ...args) => channel.invoke(method, ...args) },
+            hud: document.getElementById('dk-hud'),
+            countdownAt: Date.now() + (room.startAt - room.serverNow),
+            events: {
+                state: (seat, packed) => { if (!reconnecting) channel.send('State', seat, packed); },
+                pause: handlers.pause,
+            },
+        });
+        if (closed) throw new Error(closed);
+        run.syncCity(seats());
+        if (queuedDuel) {
+            const { info, receivedAt } = queuedDuel;
+            const serverNow = info.serverNow + performance.now() - receivedAt;
+            if (serverNow < info.endsAt) run.city.receive({ ...info, serverNow });
+        }
+        for (const [seat, packed] of pending) run.remote(seat, packed);
+        pending.clear();
+    } catch (error) {
+        dispose();
+        throw error;
+    }
+    return {
+        room, city: run.city, online: true, dispose,
+        setPaused: value => run.city.menu(value),
     };
 }
 

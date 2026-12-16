@@ -18,7 +18,7 @@ namespace DriftKing.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("driftking")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -269,6 +269,9 @@ namespace DriftKing.Data.Migrations
 
                     b.Property<int>("Engine")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Fitment")
+                        .HasColumnType("jsonb");
 
                     b.Property<string>("Neon")
                         .HasMaxLength(7)

@@ -27,7 +27,10 @@ public sealed record RoomSettings(
     int MaxPlayers,
     long? CompetitionId = null,
     string? CompetitionName = null,
-    GoalsView? Goals = null);
+    GoalsView? Goals = null)
+{
+    public bool IsCity => Map.Key == RoomSetup.CityKey;
+}
 
 /// <summary>A place in a room: a player (with the connection that drives it) or a bot (driven by the host's browser).</summary>
 public sealed class Seat
@@ -57,6 +60,12 @@ public sealed class Seat
 
     /// <summary>The last state the seat sent (packed array, see docs/PROTOCOL.md): the fallback result of a car that never finished.</summary>
     public double[]? LastState { get; set; }
+
+    internal DateTime StateAt { get; set; }
+
+    internal DateTime NextChallenge { get; set; }
+
+    internal TunerReservation? Tuner { get; set; }
 }
 
 /// <summary>
@@ -64,7 +73,7 @@ public sealed class Seat
 /// The browsers simulate their own cars (the host's browser the bots too) and report states and results; the room decides who may send what,
 /// when the run starts and ends, and the order. Points and times are checked in <see cref="RunRules"/>.
 /// </summary>
-public sealed class DriftRoom
+public sealed partial class DriftRoom
 {
     /// <summary>Index of the points in a packed state.</summary>
     public const int StateScore = 12;
@@ -149,15 +158,34 @@ public sealed class DriftRoom
         }
     }
 
-    /// <summary>Takes a player in (in the lobby), or gives a player who drops back in his seat (any time).</summary>
+    /// <summary>Takes a player into the lobby or open city, or restores a returning driver to their seat.</summary>
     public Seat Join(long playerId, string name, CarView car, string connectionId, DateTime now)
+        => Join(playerId, name, car, connectionId, now, out _);
+
+    internal Seat Join(long playerId, string name, CarView car, string connectionId, DateTime now, out string? replacedConnection)
     {
         lock (_lock)
         {
+            replacedConnection = null;
+            if (Status == RoomStatus.Closed)
+            {
+                throw new BusinessException("Dieser Raum wurde geschlossen.");
+            }
+
             LastActivity = now;
             var mine = _seats.FirstOrDefault(s => s.PlayerId == playerId);
             if (mine is not null)
             {
+                if (mine.ConnectionId is { } old && old != connectionId)
+                {
+                    replacedConnection = old;
+                    if (Settings.IsCity)
+                    {
+                        LeaveDuel(mine, now);
+                        mine.LastState = null;
+                    }
+                }
+
                 mine.ConnectionId = connectionId;
                 mine.Connected = true;
                 if (Status == RoomStatus.Lobby)
@@ -168,7 +196,7 @@ public sealed class DriftRoom
                 return mine;
             }
 
-            if (Status is not RoomStatus.Lobby)
+            if (Status != RoomStatus.Lobby && !(Settings.IsCity && Status is RoomStatus.Countdown or RoomStatus.Running))
             {
                 throw new BusinessException("Dieser Lauf hat schon begonnen.");
             }
@@ -183,7 +211,7 @@ public sealed class DriftRoom
                 throw new BusinessException("Der Raum ist voll.");
             }
 
-            var seat = new Seat { Number = FreeSeatNumber(), PlayerId = playerId, Name = name, Car = car, ConnectionId = connectionId };
+            var seat = new Seat { Number = FreeSeatNumber(), PlayerId = playerId, Name = name, Car = car, ConnectionId = connectionId, Ready = Status != RoomStatus.Lobby };
             _seats.Add(seat);
             if (_seats.Count(s => !s.IsBot) == 1)
             {
@@ -195,7 +223,7 @@ public sealed class DriftRoom
     }
 
     /// <summary>
-    /// A connection leaves. In the lobby its seat goes (the next player hosts; the last one closes the room), during a run the car stays as it was
+    /// A connection leaves. In the lobby and the city its seat goes (the next player hosts; the last one closes the room), during a run the car stays as it was
     /// (it never finishes). Returns the seat that left, or null.
     /// </summary>
     public Seat? Leave(string connectionId, DateTime now)
@@ -209,9 +237,14 @@ public sealed class DriftRoom
                 return null;
             }
 
+            if (Settings.IsCity)
+            {
+                LeaveDuel(seat, now);
+            }
+
             seat.Connected = false;
             seat.ConnectionId = null;
-            if (Status == RoomStatus.Lobby)
+            if (Status == RoomStatus.Lobby || Settings.IsCity)
             {
                 _seats.Remove(seat);
             }
@@ -219,7 +252,7 @@ public sealed class DriftRoom
             var humans = _seats.Where(s => !s.IsBot && s.Connected).ToList();
             if (humans.Count == 0)
             {
-                Status = Status is RoomStatus.Countdown or RoomStatus.Running ? RoomStatus.Finished : RoomStatus.Closed;
+                Status = !Settings.IsCity && Status is RoomStatus.Countdown or RoomStatus.Running ? RoomStatus.Finished : RoomStatus.Closed;
             }
             else if (seat.Number == HostSeat)
             {
@@ -321,18 +354,35 @@ public sealed class DriftRoom
 
     /// <summary>Keeps the latest state of a seat (validated: finite numbers, not too long). False when the sender may not drive it.</summary>
     public bool AcceptState(string connectionId, int seatNumber, double[] state, DateTime now)
+        => AcceptState(connectionId, seatNumber, state, now, out _);
+
+    /// <summary>Validate and prepare the outgoing packet under the same lock as city reservations and seat changes.</summary>
+    internal bool AcceptState(string connectionId, int seatNumber, double[] state, DateTime now, out double[] relay)
     {
-        if (state.Length == 0 || state.Length > MaxStateLength || state.Any(v => !double.IsFinite(v)) || !MayDrive(connectionId, seatNumber))
+        relay = [];
+        if (state is not { Length: > 0 and <= MaxStateLength } || state.Any(v => !double.IsFinite(v)))
         {
             return false;
         }
 
         lock (_lock)
         {
+            if (!MayDrive(connectionId, seatNumber) || (Settings.IsCity && !ValidCityState(state)))
+            {
+                return false;
+            }
+
             var seat = _seats.First(s => s.Number == seatNumber);
+            relay = Settings.IsCity ? CityRelay(seat, state, now) : state;
             if (seat.Result is null)
             {
-                seat.LastState = state;
+                if (Settings.IsCity)
+                {
+                    RecordDuelState(seat, relay, now);
+                }
+
+                seat.LastState = relay;
+                seat.StateAt = now;
             }
 
             LastActivity = now;
@@ -343,13 +393,13 @@ public sealed class DriftRoom
     /// <summary>A car finished. Returns true when this was the last one the run waited for (the run is over).</summary>
     public bool Finish(string connectionId, int seatNumber, FinishInput result, DateTime now)
     {
-        if (!MayDrive(connectionId, seatNumber))
-        {
-            return false;
-        }
-
         lock (_lock)
         {
+            if (Settings.IsCity || !MayDrive(connectionId, seatNumber))
+            {
+                return false;
+            }
+
             var seat = _seats.First(s => s.Number == seatNumber);
             if (seat.Result is not null)
             {
@@ -392,6 +442,12 @@ public sealed class DriftRoom
                 return false;
             }
 
+            if (Settings.IsCity)
+            {
+                TickDuels(now);
+                return false;
+            }
+
             var humansDone = _seats.Where(s => !s.IsBot && s.Connected).All(s => s.Result is not null);
             var lastHuman = _seats.Where(s => !s.IsBot && s.FinishedAt is not null).Select(s => s.FinishedAt!.Value).DefaultIfEmpty(now).Max();
             if (now >= Deadline() || (humansDone && now >= lastHuman.AddSeconds(30)))
@@ -407,6 +463,11 @@ public sealed class DriftRoom
     /// <summary>When the run ends at the latest.</summary>
     public DateTime Deadline()
     {
+        if (Settings.IsCity)
+        {
+            return DateTime.MaxValue;
+        }
+
         var start = StartAt ?? CreatedAt;
         return Settings.Mode switch
         {
@@ -431,6 +492,19 @@ public sealed class DriftRoom
         }
     }
 
+    public RoomListView? PublicListing()
+    {
+        lock (_lock)
+        {
+            if (Settings.IsPrivate || Humans == 0 || Humans >= Settings.MaxPlayers)
+            {
+                return null;
+            }
+
+            return Status == RoomStatus.Lobby || (Settings.IsCity && Status is RoomStatus.Countdown or RoomStatus.Running) ? ListView() : null;
+        }
+    }
+
     public RoomListView ListView()
     {
         lock (_lock)
@@ -442,7 +516,7 @@ public sealed class DriftRoom
     }
 
     /// <summary>True once: the caller writes the results of the finished run (the clock and the last finish may both see the end).</summary>
-    public bool TryEnd() => Status == RoomStatus.Finished && Interlocked.Exchange(ref _ended, 1) == 0;
+    public bool TryEnd() => !Settings.IsCity && Status == RoomStatus.Finished && Interlocked.Exchange(ref _ended, 1) == 0;
 
     /// <summary>The results were written.</summary>
     public bool Ended => Volatile.Read(ref _ended) == 1;
